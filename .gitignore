@@ -6,6 +6,8 @@ target/
 apps/mobile/dist/
 apps/mobile/src-tauri/gen/
 apps/mobile/src-tauri/target/
+apps/mobile/src-tauri/plugins/*/android/.tauri/
+apps/mobile/src-tauri/plugins/*/android/build/
 services/relay/test-data/
 *.db
 *.db-shm

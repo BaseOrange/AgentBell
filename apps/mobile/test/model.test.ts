@@ -27,6 +27,7 @@ test('default notification preference only enables completed and failed', () => 
     failed: true,
     cancelled: false,
     aborted: false,
+    backgroundStandby: false,
   });
   for (const result of ['completed', 'failed', 'cancelled', 'aborted'] as const) {
     assert.equal(

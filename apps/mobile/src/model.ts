@@ -12,6 +12,8 @@ export interface NotifyPrefs {
   failed: boolean;
   cancelled: boolean;
   aborted: boolean;
+  /** Android experimental foreground service that keeps the LAN client alive. */
+  backgroundStandby: boolean;
 }
 
 export type LayoutMode = 'compact' | 'short' | 'split';
@@ -28,6 +30,7 @@ export const DEFAULT_NOTIFY_PREFS: NotifyPrefs = {
   failed: true,
   cancelled: false,
   aborted: false,
+  backgroundStandby: false,
 };
 
 export const ORIENTATION_LABELS: Record<ScreenOrientation, string> = {

@@ -108,7 +108,9 @@ export function SettingsPage({
   host,
   connection,
   permission,
+  standbySupported,
   onPrefsChange,
+  onStandbyChange,
   onOrientationChange,
   onOpenOrientation,
   onBackFromOrientation,
@@ -125,7 +127,9 @@ export function SettingsPage({
   host: HostInfo | null;
   connection: ConnectionState;
   permission: boolean | null;
+  standbySupported: boolean;
   onPrefsChange: (next: NotifyPrefs) => void;
+  onStandbyChange: (next: boolean) => void;
   onOrientationChange: (next: ScreenOrientation) => void;
   onOpenOrientation: () => void;
   onBackFromOrientation: () => void;
@@ -193,6 +197,14 @@ export function SettingsPage({
                   {permission === true ? '已允许' : permission === null ? '检查权限' : '开启'}
                 </button>
               </div>
+              {standbySupported && (
+                <Toggle
+                  checked={prefs.backgroundStandby}
+                  label="后台守候（实验性）"
+                  description="切到后台或锁屏后仍保持 LAN 连接；会显示一条静默常驻通知，退出应用后停止"
+                  onChange={onStandbyChange}
+                />
+              )}
               <Toggle
                 checked={prefs.completed}
                 label="本轮完成"

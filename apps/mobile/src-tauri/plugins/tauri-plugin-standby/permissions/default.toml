@@ -1,0 +1,8 @@
+"$schema" = "schemas/schema.json"
+[default]
+description = """
+Allows the AgentBell app to start, stop and query the Android background
+standby foreground service. The service only keeps the already-authorized
+local agent session connection alive.
+"""
+permissions = ["allow-start", "allow-stop", "allow-status"]

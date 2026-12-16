@@ -390,6 +390,29 @@ test('foreground pause closes LAN, and resume reconnects with the saved cursor',
   client.dispose();
 });
 
+test('background standby keeps an established LAN link but never opens or retries one', async () => {
+  const { client, transports } = rig();
+  client.pair(INVITE);
+  const first = transports[0]!;
+  await fullyPair(client, first);
+
+  client.setForeground(false, true);
+  assert.equal(first.closed, false);
+  assert.equal(client.connectionState.phase, 'online');
+
+  first.disconnect('network lost while hidden');
+  await tick();
+  assert.equal(transports.length, 1);
+  assert.equal(client.connectionState.phase, 'idle');
+
+  client.setForeground(true);
+  assert.equal(transports.length, 2);
+  const second = transports[1]!;
+  assert.deepEqual(second.sentTypes(), ['hello']);
+  assert.deepEqual(second.lastPayload<{ cursor: unknown }>().cursor, { epoch: 1, seq: 2 });
+  client.dispose();
+});
+
 test('notified ids stay bounded and deduplicated', () => {
   const { client, transports } = rig();
   client.pair(INVITE);

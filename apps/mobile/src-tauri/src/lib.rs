@@ -371,6 +371,7 @@ pub fn run() {
     tauri::Builder::default()
         .manage(LanState::default())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_standby::init())
         .invoke_handler(tauri::generate_handler![
             set_screen_orientation,
             lan_connect,

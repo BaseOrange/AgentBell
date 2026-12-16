@@ -139,6 +139,7 @@ export class SyncClient {
   private pendingInvite: PairInvite | null = null;
   private desiredOnline = false;
   private foreground = true;
+  private backgroundStandby = false;
   private disposed = false;
   private authenticated = false;
   private clock = new HostClock();
@@ -214,14 +215,31 @@ export class SyncClient {
     this.publishConnection();
   }
 
-  setForeground(foreground: boolean): void {
-    if (this.foreground === foreground || this.disposed) return;
+  /**
+   * `backgroundStandby` means Android's explicit "keep the current connection
+   * while hidden" mode. It may keep an established LAN link alive, but unlike
+   * foreground it never starts or retries a connection.
+   */
+  setForeground(foreground: boolean, backgroundStandby = false): void {
+    if (this.disposed) return;
+    if (this.foreground === foreground && this.backgroundStandby === backgroundStandby) return;
     this.foreground = foreground;
-    if (!foreground) {
+    this.backgroundStandby = backgroundStandby;
+    if (!foreground && !backgroundStandby) {
       this.desiredOnline = false;
       this.closeTransport();
       this.clearTimers();
       if (this.connection.phase !== 'error') this.setConnection('idle');
+      return;
+    }
+    if (!foreground) {
+      // Hidden with standby allowed: keep the existing transport and its
+      // heartbeat, but do not open a new socket or keep a retry timer running.
+      if (this.reconnectTimer) {
+        clearTimeout(this.reconnectTimer);
+        this.reconnectTimer = null;
+      }
+      if (!this.transport && this.connection.phase !== 'error') this.setConnection('idle');
       return;
     }
     this.desiredOnline = true;

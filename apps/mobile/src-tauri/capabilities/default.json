@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "AgentBell main window capabilities",
   "windows": ["main"],
-  "permissions": ["core:default", "notification:default"]
+  "permissions": ["core:default", "notification:default", "standby:default"]
 }

@@ -1,0 +1,18 @@
+[package]
+name = "tauri-plugin-standby"
+version = "0.1.0"
+description = "Android foreground standby service for AgentBell"
+authors = ["AgentBell"]
+edition = "2021"
+links = "tauri-plugin-standby"
+
+[lib]
+name = "tauri_plugin_standby"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"] }
+
+[dependencies]
+tauri = { version = "2", default-features = false }
+serde_json = "1"

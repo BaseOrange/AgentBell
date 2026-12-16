@@ -20,6 +20,7 @@ import {
   requestNotificationPermission,
   showLocalNotification,
 } from './notify.ts';
+import { supportsBackgroundStandby } from './standby.ts';
 import { TauriLanTransport, isTauriRuntime } from './transport.ts';
 
 export type SyncMode = 'demo' | 'real';
@@ -259,7 +260,12 @@ export function useSync({ prefs }: { prefs: NotifyPrefs }): SyncApi {
     clientRef.current = client;
 
     const syncForeground = (): void => {
-      client?.setForeground(document.visibilityState === 'visible');
+      client?.setForeground(
+        document.visibilityState === 'visible',
+        prefsRef.current.backgroundStandby &&
+          modeRef.current === 'real' &&
+          supportsBackgroundStandby(),
+      );
     };
     // SyncClient starts with foreground=true; flip it through the real state once
     // so a persisted real pairing connects immediately on launch.
@@ -276,6 +282,13 @@ export function useSync({ prefs }: { prefs: NotifyPrefs }): SyncApi {
     // The client is a process-lifetime singleton; props are read through refs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    clientRef.current?.setForeground(
+      document.visibilityState === 'visible',
+      prefs.backgroundStandby && mode === 'real' && supportsBackgroundStandby(),
+    );
+  }, [prefs.backgroundStandby, mode]);
 
   useEffect(() => {
     if (mode !== 'real' || !account?.host) return;

@@ -2,7 +2,7 @@
 
 **Agent 每一轮结束，手机亮一次。** 一款用 Tauri 2 构建的 Agent 会话通知器：在手机上查看正在进行的 DSH 会话，在本轮真正结束时收到由手机本地生成的通知。
 
-当前仓库已跑通 **M1 + M2 LAN 垂直切片**：协议、linkd、DSH 连接器 / CLI 与手机端真实 LAN 配对、WSS 同步、会话 / 收件箱、通知回调已经接通；DSH Desktop 真实宿主已加载本地 bundle，Android debug APK 已在 MEIZU 21 真机上完成 LAN 配对与同步实测。手机端同时保留演示数据入口。BLE、本地 SQLite、系统级后台送达与 iOS 构建仍待后续里程碑。
+当前仓库已跑通 **M1 + M2 LAN 垂直切片**：协议、linkd、DSH 连接器 / CLI 与手机端真实 LAN 配对、WSS 同步、会话 / 收件箱、通知回调已经接通；DSH Desktop 真实宿主已加载本地 bundle，Android debug APK 已在 MEIZU 21 真机上完成 LAN 配对与同步实测。Android「后台守候（实验性）」前台服务已接入设置、构建与测试，锁屏真机送达与耗电待复测。手机端同时保留演示数据入口。BLE、本地 SQLite 与 iOS 构建仍待后续里程碑。
 
 - 设计文档：[docs/README.md](docs/README.md)（需求、架构、UI/UX、适配器、协议、测试与路线图，v0.3）
 - 视觉稿：[四屏竖屏基线](docs/assets/ui-mockup.svg) · [横竖屏与方向设置](docs/assets/ui-mockup-orientation.svg)
@@ -77,7 +77,7 @@ pnpm --filter @agentbell/mobile tauri ios init       # 需要 Xcode 与 CocoaPod
 pnpm --filter @agentbell/mobile tauri ios dev
 ```
 
-- `src-tauri` 包含 `set_screen_orientation` 命令、通知插件权限与 `tauri.conf.json`。
+- `src-tauri` 包含 `set_screen_orientation` 命令、通知插件权限与 `tauri.conf.json`；本地 Tauri 插件 `tauri-plugin-standby` 提供 Android 后台守候前台服务（`specialUse`、低干扰常驻通知、`start` / `stop` / `isRunning` 命令与划掉任务时清理）。
 - Android 构建使用临时 SDK / NDK（`ANDROID_HOME`、`NDK_HOME`、`JAVA_HOME`）；debug APK 位于 `apps/mobile/src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk`（`gen/` 目录不入库）。本轮已在 Android 16 / API 36 的 MEIZU 21 上完成 LAN 配对与同步真机验证；iOS 包尚未构建。
 - 若 `cargo` 需要可写的依赖缓存目录，可执行 `CARGO_HOME=/tmp/agentbell-cargo-home cargo check`（在 `apps/mobile/src-tauri` 下）。
 
@@ -87,10 +87,11 @@ pnpm --filter @agentbell/mobile tauri ios dev
 
 **已完成**
 
-- 手机端同步核心：`agentbell://pair` 邀请解析与校验、可替换传输抽象、配对 / hello / 快照 / 增量 / 命令 / 重连状态机、通知记录回调与通知已发送标记；15 项同步测试通过。
+- 手机端同步核心：`agentbell://pair` 邀请解析与校验、可替换传输抽象、配对 / hello / 快照 / 增量 / 命令 / 重连状态机、通知记录回调与通知已发送标记；后台守候只保持已建立链路，不新开连接或重试；16 项同步测试通过。
 - Rust Tauri 传输：`wss_connect` / `wss_send` / `wss_close` 命令，TLS 1.3 + 自签证书 SHA-256 指纹校验，事件 `lan-event`；`cargo test` 2 项测试通过（连接成功、证书指纹不匹配拒绝）。
 - 手机端真实数据接线：配对页（欢迎 / 粘贴邀请 / 核对确认 / 错误与重试）、真实账号的会话与收件箱、设置页（连接状态、通知权限、断开与解除配对）、增量通知回调；演示模式与本地通知保持可用。
 - 视觉回归：390×844 / 844×390 下的欢迎、邀请、确认、错误、演示会话、收件箱、设置与屏幕方向页走查；低高度横屏配对页使用两列布局，旋转不丢表单状态。
+- Android 后台守候（实验性）：设置页开关与说明；`tauri-plugin-standby` 前台服务、低干扰常驻通知与 `onTaskRemoved` 清理；开启后可在后台/锁屏保持进入后台时已建立的 LAN WSS 连接并由本机通知，后台断链后不重连、回前台补齐；合并清单与 debug APK 构建校验通过。
 
 **真机与宿主验证（2026-12-16）**
 
@@ -100,9 +101,9 @@ pnpm --filter @agentbell/mobile tauri ios dev
 
 **尚未完成**
 
-- BLE GATT / ABF 传输、后台 BLE 与 Android 后台守候服务（本轮只做 LAN）。
+- BLE GATT / ABF 传输与后台 BLE；Android 后台守候的 BLE 版本。
 - 手机本地 SQLite 持久化；当前真实模式的会话、未读、设备账号与偏好仍存于 localStorage。
-- 通知点击深链、系统级通知权限与后台到达（手机退到后台时会主动断开 LAN，本轮只验证了前台与 Tauri / Web 本地通知调用路径）。
+- 通知点击深链；Android 后台守候的锁屏送达与耗电真机复测（前台通知路径已接通；退后台默认断开 LAN，iOS LAN 退后台不提醒）。
 - iOS 构建与真机配对、耗电测量、发布签名。
 
 ### M1 已完成 / 未完成
@@ -117,9 +118,9 @@ pnpm --filter @agentbell/mobile tauri ios dev
 
 **尚未完成（M2 起）**
 
-- 手机端真实 LAN / BLE 传输：配对握手、WSS 客户端、BLE GATT / ABF、断线重连、快照游标与确认。
-- 手机本地持久化（SQLite）、通知去重、静音时段、后台到达与点击深链；浏览器 / Tauri 演示通知目前只由演示按钮触发。
-- Android 8+ 前台服务（后台守候，默认关闭）、通知渠道；iOS 16+ 本地通知、`bluetooth-central` 后台模式。
+- 手机端 BLE 传输：GATT / ABF、后台 BLE 与断线重连（LAN 垂直切片已在上方落地）。
+- 手机本地持久化（SQLite）、静音时段完整接线与通知点击深链。
+- iOS 16+ 本地通知与 `bluetooth-central` 后台模式；Android 后台守候的 BLE 版本与机型耗电实测。
 - iOS 真机构建与 06 第 6 节的完整 T-DEVICE / T-ORIENT / T-POWER 用例矩阵；DSH 契约 D-01～D-10 的完整实机结论。
 
 ## 安全与隐私边界

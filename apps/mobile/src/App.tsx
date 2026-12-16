@@ -16,7 +16,12 @@ import { SessionDetail, TurnDetail } from './components/Detail.tsx';
 import { SettingsPage } from './components/Settings.tsx';
 import { PairingScreen } from './components/Pairing.tsx';
 import { applyScreenOrientation } from './orientation.ts';
-import { requestNotificationPermission, showLocalNotification } from './sync/notify.ts';
+import { readNotificationPermission, requestNotificationPermission, showLocalNotification } from './sync/notify.ts';
+import {
+  startBackgroundStandby,
+  stopBackgroundStandby,
+  supportsBackgroundStandby,
+} from './sync/standby.ts';
 import { connectionLabel, useSync } from './sync/useSync.ts';
 
 const KEYS = {
@@ -57,6 +62,7 @@ function readPrefs(): NotifyPrefs {
     failed: stored.failed ?? DEFAULT_NOTIFY_PREFS.failed,
     aborted: stored.aborted ?? DEFAULT_NOTIFY_PREFS.aborted,
     cancelled: stored.cancelled ?? DEFAULT_NOTIFY_PREFS.cancelled,
+    backgroundStandby: stored.backgroundStandby ?? DEFAULT_NOTIFY_PREFS.backgroundStandby,
   };
 }
 
@@ -65,6 +71,7 @@ export default function App() {
   const viewport = useWindowSize();
   const densePairing = layout !== 'compact' && viewport.width >= 560 && viewport.height < 560;
   const [prefs, setPrefs] = useState<NotifyPrefs>(readPrefs);
+  const standbyAvailable = supportsBackgroundStandby();
   const [orientation, setOrientation] = useState<ScreenOrientation>(() => {
     const stored = readStorage<unknown>(KEYS.orientation, 'system');
     return isOrientation(stored) ? stored : 'system';
@@ -84,6 +91,7 @@ export default function App() {
 
   const isDemo = sync.mode === 'demo';
   const hasHost = isDemo || (sync.mode === 'real' && Boolean(sync.account?.host));
+  const hasRealHost = sync.mode === 'real' && Boolean(sync.account?.host);
   const activeHost = isDemo ? demo.host : sync.hostInfo;
   const activeSessions = isDemo ? demo.sessions : sync.sessions;
   const activeTurns = isDemo ? demo.turns : sync.turns;
@@ -105,6 +113,41 @@ export default function App() {
   useEffect(() => {
     writeStorage(KEYS.read, [...readIds]);
   }, [readIds]);
+
+  useEffect(() => {
+    if (!standbyAvailable) return;
+    let cancelled = false;
+    const shouldRun = prefs.backgroundStandby && hasRealHost;
+    const syncStandby = async (): Promise<void> => {
+      try {
+        if (!shouldRun) {
+          await stopBackgroundStandby();
+          return;
+        }
+        const granted = await readNotificationPermission();
+        if (cancelled) return;
+        if (!granted) {
+          await stopBackgroundStandby();
+          setPrefs((current) =>
+            current.backgroundStandby ? { ...current, backgroundStandby: false } : current,
+          );
+          showToast('通知权限未开启，后台守候已停用');
+          return;
+        }
+        await startBackgroundStandby();
+      } catch (error) {
+        if (cancelled) return;
+        setPrefs((current) =>
+          current.backgroundStandby ? { ...current, backgroundStandby: false } : current,
+        );
+        showToast(error instanceof Error ? error.message : '后台守候启动失败');
+      }
+    };
+    void syncStandby();
+    return () => {
+      cancelled = true;
+    };
+  }, [prefs.backgroundStandby, hasRealHost, standbyAvailable]);
 
   useEffect(
     () => () => {
@@ -201,6 +244,33 @@ export default function App() {
       setDetail(null);
       setSettingsPage('root');
     });
+  }
+
+  async function handleStandbyChange(next: boolean): Promise<void> {
+    if (!standbyAvailable) return;
+    if (!next) {
+      try {
+        await stopBackgroundStandby();
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : '后台守候停止失败');
+        return;
+      }
+      setPrefs((current) => ({ ...current, backgroundStandby: false }));
+      return;
+    }
+    const granted = await sync.requestPermission();
+    if (!granted) {
+      showToast('未获得通知权限，后台守候保持关闭');
+      return;
+    }
+    try {
+      await startBackgroundStandby();
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '后台守候启动失败');
+      return;
+    }
+    setPrefs((current) => ({ ...current, backgroundStandby: true }));
+    showToast('后台守候已开启，切到后台仍会提醒');
   }
 
   if (!hasHost) {
@@ -302,7 +372,11 @@ export default function App() {
       host={activeHost}
       connection={sync.connection}
       permission={sync.permission}
+      standbySupported={standbyAvailable && !isDemo}
       onPrefsChange={setPrefs}
+      onStandbyChange={(next) => {
+        void handleStandbyChange(next);
+      }}
       onOrientationChange={setOrientation}
       onOpenOrientation={() => setSettingsPage('orientation')}
       onBackFromOrientation={() => setSettingsPage('root')}
