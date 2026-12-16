@@ -308,10 +308,10 @@ agentbell://pair?v=1&host_id=host_9f3a6c1e2b7d4a80&name=MacBook-Pro&pairing_id=p
 **`snapshot.get`**（手机 → 电脑）
 
 ```json
-{ "v": 1, "type": "snapshot.get", "req_id": "c-02", "payload": { "epoch": 7, "chunk_bytes": 49152 } }
+{ "v": 1, "type": "snapshot.get", "req_id": "c-02", "payload": { "epoch": 7, "chunk_bytes": 46080 } }
 ```
 
-`chunk_bytes` 为期望的每块 JSON 大小：LAN 取 49152，BLE 取 12288（确保安全封装与 ABF 分片后 ≤ 16 KiB）。电脑可下调但不得上调到使 BLE 单消息超过 16 KiB。
+`chunk_bytes` 为期望的每块 JSON 大小：LAN 取 46080，BLE 取 10240（为 base64 约 4/3 的膨胀与字段开销留余量，确保安全封装与 ABF 分片后 ≤ 16 KiB）。电脑可下调但不得上调到使 BLE 单消息超过 16 KiB。
 
 **快照序列**（电脑 → 手机；只含当前投影与最近结束记录）：
 
@@ -587,7 +587,7 @@ agentbell://pair?v=1&host_id=host_9f3a6c1e2b7d4a80&name=MacBook-Pro&pairing_id=p
 | LAN 帧 | ≤ 64 KiB，入站消息 ≤ 4,096 条/分钟/连接 | 超限关闭连接 |
 | BLE 消息 | ≤ 16 KiB（安全封装后）；手机写入 ≤ 10 条/秒，单条未完成超时 10 秒 | `PAYLOAD_TOO_LARGE` / `RATE_LIMITED` / 丢弃 |
 | 事件日志 | 7 天 / 2,000 条（先到为准） | 超出清理；旧游标走快照 |
-| 快照 | 会话 ≤ 100、结束记录 ≤ 200、每块 ≤ 48 KiB（BLE 12 KiB），消息仍受 16 KiB 上限约束 | 超出由电脑端按最近活跃截断 |
+| 快照 | 会话 ≤ 100、结束记录 ≤ 200、每块 ≤ 45 KiB（BLE 10 KiB，均为 JSON 字节），消息仍受 16 KiB 上限约束 | 超出由电脑端按最近活跃截断 |
 
 ## 11. 版本兼容与兼容性测试要点
 

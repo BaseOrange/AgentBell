@@ -1,0 +1,8 @@
+packages:
+  - packages/*
+  - services/*
+  - connectors/*
+  - apps/mobile
+
+allowBuilds:
+  esbuild: true

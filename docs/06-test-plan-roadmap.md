@@ -318,3 +318,17 @@ DSH 契约：D-01 ~ D-10 逐项结论（版本 0.3.0-rc.2）
 4. 多 Agent 的事件源与轮次结束语义在 P2 开始前逐项验证；在验证通过前不出现在 App 的可用 Agent 列表。
 5. 三端系统通知的折叠/分组行为差异（iOS threadIdentifier、Android group）在真机上确认，以「同一会话分组、同轮幂等」为验收口径，不限死某一系统视觉效果。
 6. Android/iOS 原生方向锁定、首帧应用与系统多窗口在 Tauri 2 壳层中的实际行为：M2 早期真机验证；不满足时仅调整方向适配实现，不放宽 01 FR-06-09～11 与 03 §3.2 的交互要求。
+
+## 12. M1 实现进度（2026-12-16）
+
+本节只记录已经在本仓库跑通的成果，不替代第 6 节的真机用例，也不替代 [04 §10](04-dsh-adapter.md) 的 DSH 契约结论。
+
+| 范围 | 已实现 | 本地验证 |
+|---|---|---|
+| 共享协议 | 消息校验、ID、通知规则、快照分块、ABF/HMAC、安全随机数；快照分块参数为 45 KiB / 10 KiB（见 05） | 协议单测；分块边界、HMAC、重放与通知规则覆盖 |
+| DSH 连接器 | 16 组事件契约夹具；事件归约器；桥接串行队列；`agentbell-dsh` CLI（`pair` / `status` / `devices` / `unpair` / `policy` / `serve` / `stop` / `doctor`）；DSH 插件入口与结构化 `plugin` 导出；内置 linkd 守护进程与 IPC | `connector` 类型检查与测试（桥接 + 插件） |
+| linkd | SQLite 事件日志、幂等提交、设备游标、快照构建、配对窗口、令牌吊销、WSS hello/增量/快照/命令；TLS 1.3 自签证书与指纹；测试用真实自签证书 | linkd 17 项测试通过（TLS 连接、配对、同步、命令、重放） |
+| 手机端 | Tauri 2 + React + TS + Vite 工程；纯黑 Quiet Signal 界面（会话 / 收件箱 / 设置 / 配对）；compact / short / split 三档布局与空间方向设置；提醒偏好、通知文案与演示数据；Tauri 通知桥、方向设置命令、Android/iOS 工程所需配置与图标集 | Web 端 `tsc`、Vite 生产构建、6 项模型测试通过；Chrome 390×844、844×390、667×375 渲染走查；`cargo check` 通过 |
+| 尚未接线 | 手机端真实 LAN/BLE 配对与同步、本地数据库、系统通知原生投递（目前仅演示数据触发 Tauri/Web 通知）、Android 前台服务、iOS 后台 BLE、原生方向锁定 | 见 06 §8.2 M2；当前只能做界面预览与逻辑验证 |
+
+**验证环境备注**：本机为 macOS，Node 24 + pnpm 11、Rust 1.98；未安装完整 Xcode 与 Android SDK，因此 Android APK / iOS 包的构建与真机验证尚未执行。`cargo check` 需要把 `CARGO_HOME` 指向可写目录（如 `/tmp/agentbell-cargo-home`）。

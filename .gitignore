@@ -1,0 +1,15 @@
+node_modules/
+.npm-cache/
+.pnpm-store/
+dist/
+target/
+apps/mobile/dist/
+apps/mobile/src-tauri/gen/
+apps/mobile/src-tauri/target/
+services/relay/test-data/
+*.db
+*.db-shm
+*.db-wal
+.DS_Store
+.env
+!.env.example

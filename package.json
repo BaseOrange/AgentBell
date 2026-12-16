@@ -1,0 +1,17 @@
+{
+  "name": "agentbell",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.22.0",
+  "scripts": {
+    "test": "pnpm -r --if-present test",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "build": "pnpm -r --if-present build",
+    "dev:mobile": "pnpm --filter @agentbell/mobile dev",
+    "dev:linkd": "pnpm --filter @agentbell/linkd dev"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.3"
+  }
+}

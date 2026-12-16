@@ -1,0 +1,23 @@
+{
+  "name": "@agentbell/dsh-connector",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "agentbell-dsh": "./bin/agentbell-dsh.mjs"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --experimental-strip-types --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@agentbell/linkd": "workspace:*",
+    "@agentbell/protocol": "workspace:*",
+    "qrcode-terminal": "^0.12.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/qrcode-terminal": "^0.12.2",
+    "esbuild": "^0.28.2"
+  }
+}
