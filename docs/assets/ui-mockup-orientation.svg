@@ -1,0 +1,355 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1800" height="1140" viewBox="0 0 1800 1140" role="img" aria-labelledby="svgTitle svgDesc">
+  <title id="svgTitle">AgentBell 横竖屏适配与屏幕方向视觉稿 v0.3</title>
+  <desc id="svgDesc">横屏 844×390 的会话主从分栏、横屏显示方向设置（Rail 加单栏）、竖屏 390×844 的显示方向设置（单栏），以及按窗口尺寸划分的 compact、short、split 三档布局说明。</desc>
+
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Noto Sans SC", "Roboto", sans-serif; }
+    .mono { font-family: "SF Mono", ui-monospace, "Roboto Mono", Menlo, monospace; }
+    .t1 { fill: #E6ECE7; }
+    .t2 { fill: #A9B3AB; }
+    .t3 { fill: #8C978F; }
+    .run { fill: #62E6A7; }
+    .ok { fill: #62E6A7; }
+    .err { fill: #FF7A7A; }
+    .attn { fill: #FFC266; }
+    .info { fill: #7FB8FF; }
+    .b600 { font-weight: 600; }
+    .b500 { font-weight: 500; }
+    .divider { stroke: #1C221E; stroke-width: 1; }
+    .outline { fill: none; stroke: #55625A; stroke-width: 1; }
+  </style>
+
+  <defs>
+    <!-- 状态图标 -->
+    <g id="status-icons">
+      <rect x="0" y="6" width="3" height="5" rx="1" fill="#8C978F"/>
+      <rect x="5" y="4" width="3" height="7" rx="1" fill="#8C978F"/>
+      <rect x="10" y="2" width="3" height="9" rx="1" fill="#A9B3AB"/>
+      <rect x="18" y="0.5" width="23" height="11" rx="3" fill="none" stroke="#8C978F" stroke-width="1.2"/>
+      <rect x="20" y="2.5" width="15" height="7" rx="1.5" fill="#A9B3AB"/>
+      <rect x="42.5" y="3.5" width="2" height="5" rx="1" fill="#8C978F"/>
+    </g>
+    <g id="statusbar-portrait">
+      <text x="28" y="31" font-size="14" font-weight="600" class="t1">9:41</text>
+      <use xlink:href="#status-icons" transform="translate(322 19)"/>
+    </g>
+
+    <!-- 导航图标（颜色由 use 继承） -->
+    <g id="nav-sessions">
+      <rect x="-8.5" y="-7.5" width="17" height="15" rx="3.5" fill="none" stroke-width="1.7"/>
+      <path d="M-4.5 -2.5 H4.5 M-4.5 2 H1.5" fill="none" stroke-width="1.7" stroke-linecap="round"/>
+    </g>
+    <g id="nav-inbox">
+      <path d="M-8.5 -7 H8.5 V7 H-8.5 Z" fill="none" stroke-width="1.7" stroke-linejoin="round"/>
+      <path d="M-8.5 0.8 H-3.2 L-1.5 3.4 H1.5 L3.2 0.8 H8.5" fill="none" stroke-width="1.7" stroke-linejoin="round"/>
+    </g>
+    <g id="nav-gear">
+      <circle r="3.1" fill="none" stroke-width="1.7"/>
+      <path d="M0 -8.8 V-6.4 M0 6.4 V8.8 M-8.8 0 H-6.4 M6.4 0 H8.8 M-6.2 -6.2 L-4.5 -4.5 M4.5 4.5 L6.2 6.2 M6.2 -6.2 L4.5 -4.5 M-4.5 4.5 L-6.2 6.2" fill="none" stroke-width="1.7" stroke-linecap="round"/>
+    </g>
+    <g id="ic-run">
+      <path d="M5.6 -5.6 A8 8 0 1 0 5.6 5.6" fill="none" stroke="#62E6A7" stroke-width="1.9" stroke-linecap="round"/>
+      <circle r="2.5" fill="#62E6A7"/>
+    </g>
+    <g id="ic-wait">
+      <rect x="-5" y="-7" width="3" height="14" rx="1.5" fill="#FFC266"/>
+      <rect x="2" y="-7" width="3" height="14" rx="1.5" fill="#FFC266"/>
+    </g>
+    <g id="ic-idle">
+      <circle r="7.5" fill="none" stroke="#8C978F" stroke-width="1.6"/>
+    </g>
+
+    <!-- 圆角裁切 -->
+    <clipPath id="clip-land">
+      <rect x="0" y="0" width="844" height="390" rx="28"/>
+    </clipPath>
+    <clipPath id="clip-port">
+      <rect x="0" y="0" width="390" height="844" rx="40"/>
+    </clipPath>
+  </defs>
+
+  <!-- 画布 -->
+  <rect width="1800" height="1140" fill="#000000"/>
+
+  <!-- 页头 -->
+  <text x="60" y="62" font-size="28" font-weight="600" class="t1">AgentBell <tspan class="t3" font-size="20" font-weight="400">/ 横竖屏适配</tspan></text>
+  <text x="60" y="90" font-size="13" class="t3">Quiet Signal · 屏幕方向：跟随系统 / 竖屏 / 横屏 · compact / short / split · 保留状态 · 不重连、不重扫</text>
+  <text x="1740" y="62" text-anchor="end" font-size="12" class="mono t3">v0.3 · 2026-12-16</text>
+
+  <!-- 标签 -->
+  <text x="60" y="132" font-size="13" font-weight="500" class="t2">01 横屏 · 会话主从分栏（844 × 390，split）</text>
+  <text x="60" y="568" font-size="13" font-weight="500" class="t2">02 横屏 · 显示 / 屏幕方向（Rail + 单栏，立即生效）</text>
+  <text x="990" y="132" font-size="13" font-weight="500" class="t2">03 竖屏 · 显示 / 屏幕方向（390 × 844，compact）</text>
+
+  <!-- ══════════ 01 横屏 · 会话主从分栏 ══════════ -->
+  <g transform="translate(60 148)">
+    <g clip-path="url(#clip-land)">
+      <rect width="844" height="390" fill="#000000"/>
+
+      <!-- 横屏状态栏 -->
+      <text x="60" y="29" font-size="13" font-weight="600" class="t1">9:41</text>
+      <use xlink:href="#status-icons" transform="translate(772 17)"/>
+
+      <!-- 左侧 Rail（纯黑，内容宽 56） -->
+      <line x1="92" y1="0" x2="92" y2="390" class="divider"/>
+      <rect x="36" y="58" width="2" height="34" fill="#7FB8FF"/>
+      <use xlink:href="#nav-sessions" transform="translate(64 55)" stroke="#E6ECE7"/>
+      <text x="64" y="82" text-anchor="middle" font-size="11" class="t1 b500">会话</text>
+      <use xlink:href="#nav-inbox" transform="translate(64 124)" stroke="#8C978F"/>
+      <text x="64" y="151" text-anchor="middle" font-size="11" class="t3">收件箱</text>
+      <text x="80" y="119" text-anchor="middle" font-size="10" class="mono info">1</text>
+      <use xlink:href="#nav-gear" transform="translate(64 193)" stroke="#8C978F"/>
+      <text x="64" y="220" text-anchor="middle" font-size="11" class="t3">设置</text>
+
+      <!-- 中栏：会话列表 -->
+      <text x="108" y="38" font-size="22" font-weight="600" class="t1">会话</text>
+      <text x="108" y="57" font-size="11" class="t2">2 运行中 · 1 等待输入</text>
+      <text x="364" y="38" text-anchor="end" font-size="11" class="t2">MacBook-Pro · LAN ▾</text>
+      <text x="364" y="55" text-anchor="end" font-size="10" class="t3">Studio · 离线</text>
+      <line x1="92" y1="68" x2="380" y2="68" class="divider"/>
+
+      <!-- 等待输入 -->
+      <text x="108" y="86" font-size="11" class="t2">等待输入</text>
+      <text x="364" y="86" text-anchor="end" font-size="10" class="mono t3">1</text>
+      <use xlink:href="#ic-wait" transform="translate(118 112) scale(.6)"/>
+      <text x="134" y="108" font-size="13.5" font-weight="600" class="t1">修复登录接口的超时问题</text>
+      <text x="134" y="126" font-size="11.5" class="attn">等待输入 · 2 条未读</text>
+      <text x="364" y="108" text-anchor="end" font-size="10" class="mono t3">14:32</text>
+      <line x1="108" y1="136" x2="380" y2="136" class="divider"/>
+
+      <!-- 运行中：选中行 -->
+      <text x="108" y="153" font-size="11" class="t2">运行中</text>
+      <text x="364" y="153" text-anchor="end" font-size="10" class="mono t3">2</text>
+      <rect x="92" y="159" width="2" height="40" fill="#7FB8FF"/>
+      <use xlink:href="#ic-run" transform="translate(118 179) scale(.62)"/>
+      <text x="134" y="176" font-size="13.5" font-weight="600" class="t1">重构通知去重逻辑</text>
+      <text x="134" y="194" font-size="11.5" class="run">运行中 · 00:42</text>
+      <text x="364" y="176" text-anchor="end" font-size="10" class="mono t3">14:31</text>
+
+      <!-- 运行中：第二行 -->
+      <use xlink:href="#ic-run" transform="translate(118 219) scale(.62)"/>
+      <text x="134" y="216" font-size="13.5" class="t1">补充配对失败用例</text>
+      <text x="134" y="234" font-size="11.5" class="run">运行中 · 00:18</text>
+      <text x="364" y="216" text-anchor="end" font-size="10" class="mono t3">14:31</text>
+      <line x1="108" y1="246" x2="380" y2="246" class="divider"/>
+
+      <!-- 空闲 -->
+      <text x="108" y="263" font-size="11" class="t2">空闲</text>
+      <text x="364" y="263" text-anchor="end" font-size="10" class="mono t3">1</text>
+      <use xlink:href="#ic-idle" transform="translate(118 285) scale(.64)"/>
+      <text x="134" y="282" font-size="13.5" class="t1">整理发布说明</text>
+      <text x="134" y="300" font-size="11.5" class="t3">空闲 · 无运行中轮次</text>
+      <text x="364" y="282" text-anchor="end" font-size="10" class="mono t3">14:12</text>
+
+      <text x="108" y="338" font-size="10.5" class="t3">最近同步 14:32:05 · 全部来自电脑端事实</text>
+
+      <!-- 竖向分隔：中栏 / 右栏 -->
+      <line x1="380" y1="0" x2="380" y2="390" class="divider"/>
+
+      <!-- 右栏：会话详情 -->
+      <text x="404" y="40" font-size="18" font-weight="600" class="t1">重构通知去重逻辑</text>
+      <use xlink:href="#ic-run" transform="translate(410 61) scale(.5)"/>
+      <text x="421" y="65" font-size="12.5" class="run">运行中</text>
+      <text x="468" y="65" font-size="11.5" class="t3">DSH · 已运行 00:42</text>
+      <line x1="404" y1="79" x2="812" y2="79" class="divider"/>
+
+      <text x="404" y="103" font-size="11" class="t3">本轮</text>
+      <line x1="404" y1="113" x2="812" y2="113" class="divider"/>
+
+      <text x="404" y="137" font-size="11.5" class="t3">状态</text>
+      <text x="456" y="137" font-size="13" class="t1">运行中</text>
+      <text x="404" y="161" font-size="11.5" class="t3">开始</text>
+      <text x="456" y="161" font-size="13" class="t1">14:31:22（电脑时间 14:32:04）</text>
+      <text x="404" y="185" font-size="11.5" class="t3">电脑</text>
+      <text x="456" y="185" font-size="13" class="t1">MacBook-Pro · LAN</text>
+      <text x="404" y="209" font-size="11.5" class="t3">链路</text>
+      <text x="456" y="209" font-size="13" class="t1">已连接 · 最后心跳 8 秒前</text>
+
+      <text x="404" y="245" font-size="11.5" class="t3">本轮结束后，手机会按提醒规则生成一条本地通知。</text>
+      <text x="404" y="264" font-size="11.5" class="t3">不显示内部思考、工具参数或工具输出正文。</text>
+
+      <!-- 次要操作：描边按钮，不使用高亮填充 -->
+      <rect x="690" y="322" width="122" height="36" rx="6" class="outline"/>
+      <text x="751" y="345" text-anchor="middle" font-size="13" class="t1">静音此会话</text>
+      <text x="404" y="344" font-size="10.5" class="t3">每轮仅提醒一次 · 无摘要进入通知</text>
+
+      <!-- 横屏 Home Indicator -->
+      <rect x="362" y="378" width="120" height="4" rx="2" fill="#55625A"/>
+    </g>
+    <rect x="0.5" y="0.5" width="843" height="389" rx="28" fill="none" stroke="#1C221E"/>
+  </g>
+
+  <!-- ══════════ 02 横屏 · 显示 / 屏幕方向 ══════════ -->
+  <g transform="translate(60 584)">
+    <g clip-path="url(#clip-land)">
+      <rect width="844" height="390" fill="#000000"/>
+
+      <!-- 横屏状态栏 -->
+      <text x="60" y="29" font-size="13" font-weight="600" class="t1">9:41</text>
+      <use xlink:href="#status-icons" transform="translate(772 17)"/>
+
+      <!-- 左侧 Rail（当前选中「设置」） -->
+      <line x1="92" y1="0" x2="92" y2="390" class="divider"/>
+      <use xlink:href="#nav-sessions" transform="translate(64 55)" stroke="#8C978F"/>
+      <text x="64" y="82" text-anchor="middle" font-size="11" class="t3">会话</text>
+      <use xlink:href="#nav-inbox" transform="translate(64 124)" stroke="#8C978F"/>
+      <text x="64" y="151" text-anchor="middle" font-size="11" class="t3">收件箱</text>
+      <rect x="36" y="172" width="2" height="34" fill="#7FB8FF"/>
+      <use xlink:href="#nav-gear" transform="translate(64 169)" stroke="#E6ECE7"/>
+      <text x="64" y="196" text-anchor="middle" font-size="11" class="t1 b500">设置</text>
+
+      <!-- 单栏内容：最大宽 640，居中于内容区 -->
+      <text x="148" y="40" font-size="13" class="t2">‹ 显示</text>
+      <text x="148" y="78" font-size="24" font-weight="600" class="t1">屏幕方向</text>
+      <text x="148" y="101" font-size="12" class="t2">选择 AgentBell 的显示方向。只影响本 App，</text>
+      <text x="148" y="117" font-size="12" class="t2">不改变系统旋转锁定；切换后立即生效。</text>
+
+      <line x1="148" y1="130" x2="768" y2="130" class="divider"/>
+
+      <!-- 选项一：跟随系统 -->
+      <circle cx="166" cy="161" r="10" fill="none" stroke="#8C978F" stroke-width="1.6"/>
+      <text x="190" y="158" font-size="15" class="t1 b500">跟随系统</text>
+      <text x="190" y="177" font-size="12" class="t2">按设备当前方向自动切换竖屏或横屏布局</text>
+      <line x1="148" y1="192" x2="768" y2="192" class="divider"/>
+
+      <!-- 选项二：竖屏 -->
+      <circle cx="166" cy="223" r="10" fill="none" stroke="#8C978F" stroke-width="1.6"/>
+      <text x="190" y="220" font-size="15" class="t1 b500">竖屏</text>
+      <text x="190" y="239" font-size="12" class="t2">始终以竖屏显示 AgentBell</text>
+      <line x1="148" y1="254" x2="768" y2="254" class="divider"/>
+
+      <!-- 选项三：横屏（已选） -->
+      <circle cx="166" cy="285" r="10" fill="none" stroke="#7FB8FF" stroke-width="1.6"/>
+      <circle cx="166" cy="285" r="4.5" fill="#7FB8FF"/>
+      <text x="190" y="282" font-size="15" class="t1 b500">横屏</text>
+      <text x="190" y="301" font-size="12" class="t2">竖持时也保持横屏，建议配合支架使用</text>
+      <line x1="148" y1="316" x2="768" y2="316" class="divider"/>
+
+      <circle cx="154" cy="337" r="2.5" fill="#7FB8FF"/>
+      <text x="164" y="341" font-size="11.5" class="t2">只影响 AgentBell，不改变系统旋转锁定；切换立即生效，并保留当前页面、筛选与输入。</text>
+
+      <!-- 横屏 Home Indicator -->
+      <rect x="362" y="378" width="120" height="4" rx="2" fill="#55625A"/>
+    </g>
+    <rect x="0.5" y="0.5" width="843" height="389" rx="28" fill="none" stroke="#1C221E"/>
+  </g>
+
+  <!-- ══════════ 03 竖屏 · 显示 / 屏幕方向 ══════════ -->
+  <g transform="translate(990 148)">
+    <g clip-path="url(#clip-port)">
+      <rect width="390" height="844" fill="#000000"/>
+      <use xlink:href="#statusbar-portrait"/>
+
+      <text x="24" y="80" font-size="14" class="t2">‹ 显示</text>
+      <text x="24" y="118" font-size="28" font-weight="600" class="t1">屏幕方向</text>
+      <text x="24" y="146" font-size="13" class="t2">选择 AgentBell 的显示方向。只影响本 App，</text>
+      <text x="24" y="164" font-size="13" class="t2">不改变系统旋转锁定，切换后立即生效。</text>
+
+      <line x1="24" y1="182" x2="366" y2="182" class="divider"/>
+
+      <!-- 跟随系统（已选） -->
+      <circle cx="40" cy="227" r="10" fill="none" stroke="#7FB8FF" stroke-width="1.6"/>
+      <circle cx="40" cy="227" r="4.5" fill="#7FB8FF"/>
+      <text x="66" y="221" font-size="16" font-weight="600" class="t1">跟随系统</text>
+      <text x="66" y="242" font-size="13" class="t2">按系统方向自动切换竖屏与横屏布局</text>
+      <line x1="24" y1="272" x2="366" y2="272" class="divider"/>
+
+      <!-- 竖屏 -->
+      <circle cx="40" cy="313" r="10" fill="none" stroke="#8C978F" stroke-width="1.6"/>
+      <text x="66" y="307" font-size="16" class="t1 b500">竖屏</text>
+      <text x="66" y="328" font-size="13" class="t2">始终以竖屏显示 AgentBell</text>
+      <line x1="24" y1="354" x2="366" y2="354" class="divider"/>
+
+      <!-- 横屏 -->
+      <circle cx="40" cy="395" r="10" fill="none" stroke="#8C978F" stroke-width="1.6"/>
+      <text x="66" y="389" font-size="16" class="t1 b500">横屏</text>
+      <text x="66" y="410" font-size="13" class="t2">竖持时也保持横屏，建议使用支架</text>
+      <line x1="24" y1="436" x2="366" y2="436" class="divider"/>
+
+      <!-- 当前布局 -->
+      <text x="24" y="466" font-size="11" class="mono t3">当前布局</text>
+      <text x="24" y="490" font-size="15" class="t1 b500">compact · 底部三 Tab + 单栏</text>
+      <text x="24" y="512" font-size="12.5" class="t2">窗口宽度 ≥ 720 且高度 ≥ 320 时，</text>
+      <text x="24" y="530" font-size="12.5" class="t2">自动使用侧边 Rail 与主从分栏。</text>
+
+      <line x1="24" y1="554" x2="366" y2="554" class="divider"/>
+
+      <text x="24" y="578" font-size="12.5" class="t2">切换时保留：页面、筛选、滚动、输入、弹窗</text>
+      <text x="24" y="598" font-size="12.5" class="t3">不重载、不重连、不重新配对，即选即生效。</text>
+
+      <text x="24" y="794" font-size="11" class="mono t3">默认：跟随系统</text>
+
+      <rect x="135" y="832" width="120" height="4" rx="2" fill="#55625A"/>
+    </g>
+    <rect x="0.5" y="0.5" width="389" height="843" rx="40" fill="none" stroke="#1C221E"/>
+  </g>
+
+  <!-- ══════════ 右侧说明：布局档位与切换规则 ══════════ -->
+  <g>
+    <text x="1430" y="160" font-size="11" letter-spacing="1.2" class="mono t3">LAYOUT MODES</text>
+    <text x="1430" y="186" font-size="17" font-weight="600" class="t1">布局由窗口尺寸决定</text>
+    <text x="1430" y="207" font-size="11.5" class="t2">与方向偏好分开判断；窗口变窄或变宽时自动切换。</text>
+    <line x1="1430" y1="222" x2="1740" y2="222" class="divider"/>
+
+    <text x="1430" y="246" font-size="12" class="mono info">compact</text>
+    <text x="1430" y="266" font-size="11.5" class="t3">宽 &lt; 600，或宽 &lt; 720 且高 ≥ 560</text>
+    <text x="1430" y="287" font-size="12.5" class="t2">底部三 Tab + 单栏 · 竖屏手机默认</text>
+    <text x="1430" y="306" font-size="10.5" class="mono t3">示例 390 × 844</text>
+    <line x1="1430" y1="320" x2="1740" y2="320" class="divider"/>
+
+    <text x="1430" y="344" font-size="12" class="mono info">short</text>
+    <text x="1430" y="364" font-size="11.5" class="t3">宽 &lt; 720 且高 &lt; 560</text>
+    <text x="1430" y="385" font-size="12.5" class="t2">左 Rail 56 + 单栏 · 设置与配对也单栏</text>
+    <text x="1430" y="404" font-size="10.5" class="mono t3">示例 667 × 375 · 640 × 360</text>
+    <line x1="1430" y1="418" x2="1740" y2="418" class="divider"/>
+
+    <text x="1430" y="442" font-size="12" class="mono info">split</text>
+    <text x="1430" y="462" font-size="11.5" class="t3">宽 ≥ 720 且高 ≥ 320</text>
+    <text x="1430" y="483" font-size="12.5" class="t2">左 Rail + 会话 / 收件箱主从双栏</text>
+    <text x="1430" y="502" font-size="10.5" class="mono t3">示例 844 × 390 · 768 × 1024</text>
+    <line x1="1430" y1="516" x2="1740" y2="516" class="divider"/>
+
+    <text x="1430" y="544" font-size="13" font-weight="600" class="t1">方向偏好 · 只影响 AgentBell</text>
+    <circle cx="1436" cy="560" r="2.5" fill="#7FB8FF"/>
+    <text x="1448" y="564" font-size="12.5" class="t2">跟随系统（默认）· 竖屏 · 横屏</text>
+    <text x="1430" y="586" font-size="11.5" class="t3">不改系统旋转锁定；由原生壳层在首帧前应用。</text>
+    <line x1="1430" y1="602" x2="1740" y2="602" class="divider"/>
+
+    <text x="1430" y="630" font-size="13" font-weight="600" class="t1">旋转 / 切换时</text>
+    <g transform="translate(1430 655)">
+      <circle cx="4" cy="-4" r="2" fill="#8C978F"/>
+      <text x="16" y="0" font-size="12.5" class="t2">保留页面、来源、选择与筛选</text>
+    </g>
+    <g transform="translate(1430 680)">
+      <circle cx="4" cy="-4" r="2" fill="#8C978F"/>
+      <text x="16" y="0" font-size="12.5" class="t2">保留各栏滚动、输入、弹窗与横幅</text>
+    </g>
+    <g transform="translate(1430 705)">
+      <circle cx="4" cy="-4" r="2" fill="#8C978F"/>
+      <text x="16" y="0" font-size="12.5" class="t2">不重载 WebView、不丢失进行中的配对</text>
+    </g>
+    <g transform="translate(1430 730)">
+      <circle cx="4" cy="-4" r="2" fill="#8C978F"/>
+      <text x="16" y="0" font-size="12.5" class="t2">不重连 · 不同步 · 不重扫</text>
+    </g>
+    <g transform="translate(1430 755)">
+      <circle cx="4" cy="-4" r="2" fill="#8C978F"/>
+      <text x="16" y="0" font-size="12.5" class="t2">不新增计时器或常驻动画</text>
+    </g>
+    <line x1="1430" y1="774" x2="1740" y2="774" class="divider"/>
+
+    <text x="1430" y="802" font-size="13" font-weight="600" class="t1">Rail 与选中态</text>
+    <text x="1430" y="824" font-size="12" class="t2">Rail 56 dp 纯黑；选中只改文字色与</text>
+    <text x="1430" y="842" font-size="12" class="t2">2 px 左缘线，不使用整行填充色。</text>
+    <text x="1430" y="866" font-size="12" class="t2">主从未选中时显示一行占位文案，</text>
+    <text x="1430" y="884" font-size="12" class="t2">不自动选中第一项。</text>
+    <text x="1430" y="912" font-size="10.5" class="mono t3">200% 字号：Rail 可加宽，双栏可退单栏</text>
+  </g>
+
+  <!-- 页脚 -->
+  <text x="60" y="1052" font-size="12" class="t3">切换方向只重排：保留路由、筛选、滚动、输入与弹窗；不重载 WebView、不重连、不同步、不重新配对。示意数据均为占位文案。</text>
+  <text x="1740" y="1052" text-anchor="end" font-size="12" class="mono t3">v0.3 · 2026-12-16</text>
+  <text x="60" y="1090" font-size="11.5" class="mono t3">split ≥ 720×320 · short &lt; 720 且高 &lt; 560 · compact 其余 · Rail 56dp · 主栏 288–340dp · 内容最大宽 640dp</text>
+  <text x="1740" y="1090" text-anchor="end" font-size="11.5" class="mono t3">844 × 390 / 390 × 844 · tokens v0.3</text>
+</svg>
