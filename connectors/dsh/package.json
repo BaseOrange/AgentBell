@@ -7,6 +7,7 @@
     "agentbell-dsh": "./bin/agentbell-dsh.mjs"
   },
   "scripts": {
+    "build:bundle": "node scripts/build-bundle.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "node --experimental-strip-types --test test/*.test.ts"
   },

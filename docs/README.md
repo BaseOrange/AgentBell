@@ -8,7 +8,7 @@ AgentBell 是一款用 Tauri 2 构建的移动端「Agent 会话通知器」。�
 
 > 后台送达的边界：LAN 模式进入后台即断开；BLE 在系统允许时唤醒并提醒；Android 在 P0 提供默认关闭的「后台守候（实验性）」前台服务，iOS 由系统调度。产品不承诺随时送达。
 
-> **实现进度（2026-12-16）**：M1 纵向切片已落地协议、linkd、DSH 连接器 / CLI 与手机端界面；M2 LAN 垂直切片已接通手机端邀请解析、配对、TLS 指纹固定 WSS、快照 / 增量同步、真实会话与通知回调，并保留演示模式。BLE、本地 SQLite、系统后台送达与 Android / iOS 真机构建待后续里程碑。可运行命令、已完成项与限制见根 [README](../README.md) 与 [06 §12](06-test-plan-roadmap.md)。
+> **实现进度（2026-12-16）**：M1 纵向切片已落地协议、linkd、DSH 连接器 / CLI 与手机端界面；M2 LAN 垂直切片已接通手机端邀请解析、配对、TLS 指纹固定 WSS、快照 / 增量同步、真实会话与通知回调，并在 Android 真机与 DSH Desktop 真实宿主中完成 LAN 配对与同步验证。BLE、本地 SQLite、系统后台送达与 iOS 构建待后续里程碑。可运行命令、已完成项与限制见根 [README](../README.md) 与 [06 §12](06-test-plan-roadmap.md)。
 
 ## 文档索引
 

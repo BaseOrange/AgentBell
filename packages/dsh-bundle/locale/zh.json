@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "AgentBell 会话通知",
+    "description": "把 DSH 会话状态通过局域网同步到已配对的手机。手机可查看正在进行的轮次，并在本轮结束时本地生成通知。",
+    "detail": "docs/DETAIL.md"
+  }
+}

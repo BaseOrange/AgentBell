@@ -35,7 +35,8 @@
 | `session/created` | 签名 `(session: Session) => void`；存在。 | 发现后续创建的新会话（与启动枚举配合，语义在 M1 复核）。 |
 | `api-session/status` | 参数 `(sessionId, running)`；属于 live registry 状态。 | 仅作为连接后的初始对账提示；**不作为结束信号**。 |
 | `api-session/removed` | 签名 `(sessionId) => void`；存在。 | 会话移除候选信号，M1 确认与 DSH 会话删除的对应关系。 |
-| `ctx.sessions` | 可选服务，提供 `list()`、`get(id)` 等。 | 启动时枚举当前会话；接口能力需在 M1 验证。 |
+| `ctx.sessions` | 可选服务，提供 `list()`、`get(id)` 等；Desktop `0.3.0-rc.2` 运行中 `list()` 可能为空，不代表没有持久化会话。 | 启动时优先枚举；为空时用可选的 `sessionQuery` 兜底。 |
+| `ctx.get('sessionQuery')` | 可选服务；`listSessions(signal?)` 返回 newest-first 的 `{ header, live, persisted? }`，`listEvents(sessionId)` 返回轻量 `{ type, seq, time, surface }`，`readEvent({ sessionId, seq, before, after })` 返回完整目标事件。 | 启动枚举与活动轮次 hydration；不是结束信号。 |
 | `ctx.commands` | 可注册命令。 | P1 可提供 DSH 内配对命令；M1 先交付独立 CLI。 |
 
 明确**不可**作为结束判定：`agent/status`（只表示 idle ⇄ running）、`agent/turn-stopping`（尚未持久化结束）、`whenIdle()`（多轮 follow-up 可共享一个 running 区间）、`api-session/status(false)`、长时间无新事件、链路断开或电脑休眠。
@@ -240,9 +241,10 @@ interface SessionProjection {
 
 1. 读取配置与凭据；无配对设备时仍启动 linkd，但不广播配对码（除非用户执行 `pair`）。
 2. linkd 恢复 `host_id`、`epoch`、`host_seq`、投影、事件日志与已配对设备。
-3. 插件确认 IPC 可用，订阅 `session/event`、`session/created`；若 `ctx.sessions.list()` 可用，枚举当前会话并按第 4.4 节筛选后提交初始 upsert。
-4. 启动枚举与新事件竞争时，以 `(session_id, source_seq)` 和事件时间归并；不得因为启动顺序把正在运行的轮次标为 idle。
-5. 启动时无法确认状态的会话不发送猜测的 `idle` / `error`；保持 linkd 已有投影，或等待首个合法事件。若 linkd 中没有该会话，则不发布它。
+3. 插件确认 IPC 可用，订阅 `session/event`、`session/created`；枚举当前会话：先读 `ctx.sessions.list()`，为空时回退到 `ctx.get('sessionQuery').listSessions()`（取前 100 条 header 并按第 4.4 节筛选），随后提交初始 upsert。
+4. 对上述前 100 个会话，若 `sessionQuery.listEvents` 与 `readEvent` 可用：读取每个会话的轻量事件列表，找到最新的 `turn/start` / `turn/end` 边界；边界是 `turn/start` 时再用 `readEvent` 取该事件并把合成 `turn/start` 注入 backlog 最前面，使连接时仍处于活动状态的轮次显示为 `running`。已完成会话不注入结束记录。
+5. 启动枚举与新事件竞争时，以 `(session_id, source_seq)` 和事件时间归并；不得因为启动顺序把正在运行的轮次标为 idle。`api-session/status` 仍只作对账提示，不单独产生完成记录。
+6. 启动时无法确认活动轮次的会话不发送猜测的 `idle` / `error`；linkd 中已有的结束记录不因重启丢失。若 linkd 中没有该会话，枚举到的会话（含已完成会话）会以 header 初始 upsert 进入投影，以支持历史查看。
 
 ### 7.2 插件未运行期间结束的轮次
 
@@ -334,7 +336,7 @@ interface SessionProjection {
 | D-06 | 多轮与 follow-up | 多轮各自产生结束记录；running 区间内多次 follow-up 不被误判为结束；并发的 active turn 各自收束。 |
 | D-07 | 子代理与派生会话 | 子代理不产生投影/通知；`side` / `rewind` 按 `includeDerivedSessions` 处理；父轮完成才通知父会话。 |
 | D-08 | DSH 进程外网络与 IPC | linkd 不可达/重启时 DSH 正常运行；IPC 恢复后补交队列事件，不重复结束记录。 |
-| D-09 | 会话移除与状态对账 | 确认 `api-session/removed`、`ctx.sessions.list()`、`api-session/status` 的实际语义；启动枚举不把运行中误标 idle。 |
+| D-09 | 会话移除与状态对账 | 确认 `api-session/removed`、`ctx.sessions.list()`、`ctx.get('sessionQuery')`、`api-session/status` 的实际语义；Desktop `0.3.0-rc.2` 已观察到 `ctx.sessions.list()` 为空而 `sessionQuery.listSessions()` 返回 295 条，插件用其兜底并 hydrate 最新未闭合 `turn/start`；启动枚举不把运行中误标 idle。 |
 | D-10 | 策略更新 | `shareSummary` 从开改关后，电脑事件日志/快照不再含摘要，手机收到 `policy.updated` 后清空该主机摘要。 |
 
 自动化契约夹具至少覆盖：

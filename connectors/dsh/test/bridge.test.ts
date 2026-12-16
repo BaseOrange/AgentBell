@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import type { ProjectionOp } from '@agentbell/linkd';
 import { DshBridge } from '../src/bridge.ts';
 import {
+  lastUnclosedTurnStartSeq,
   normalizeSessionEvent,
   normalizeSessionHeader,
 } from '../src/plugin.ts';
@@ -147,4 +148,21 @@ test('normalizes live DSH epoch-ms timestamps into reducer ISO strings', () => {
   assert.equal(normalizedEvent?.seq, 9);
   assert.equal(normalizeSessionEvent({ type: 'turn/end', seq: 1, time: 'not-a-date' }), null);
   assert.equal(normalizeSessionHeader({ id: '' }), null);
+});
+
+test('plugin hydration finds only the latest unclosed turn start', () => {
+  assert.equal(lastUnclosedTurnStartSeq([]), null);
+  assert.equal(lastUnclosedTurnStartSeq([
+    { type: 'turn/start', seq: 1 },
+    { type: 'turn/end', seq: 2 },
+  ]), null);
+  assert.equal(lastUnclosedTurnStartSeq([
+    { type: 'turn/start', seq: 1 },
+    { type: 'turn/end', seq: 2 },
+    { type: 'turn/start', seq: 5 },
+    { type: 'assistant/message', seq: 6 },
+  ]), 5);
+  assert.equal(lastUnclosedTurnStartSeq([
+    { type: 'turn/end', seq: 3 },
+  ]), null);
 });

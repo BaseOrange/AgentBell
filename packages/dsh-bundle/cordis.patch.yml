@@ -1,0 +1,5 @@
+- insert:
+    - id: agentbell-dsh
+      name: '@agentbell/dsh-bundle'
+      config:
+        autoStart: true

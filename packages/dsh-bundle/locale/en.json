@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "AgentBell connector",
+    "description": "Projects DSH session state to AgentBell on your paired phone over your local network. Active turns appear in the app and turn completion notifications are generated locally on the phone.",
+    "detail": "docs/DETAIL.md"
+  }
+}

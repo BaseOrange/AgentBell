@@ -331,9 +331,10 @@ DSH 契约：D-01 ~ D-10 逐项结论（版本 0.3.0-rc.2）
 | Rust WSS 传输 | Tauri 命令 `wss_connect` / `wss_send` / `wss_close`；TLS 1.3 + 自签证书 SHA-256 指纹固定；`lan-event` 事件桥接 | `cargo test` 2 项通过：连接成功、证书指纹不匹配被拒；`cargo check` 通过 |
 | 手机端真实数据 | 配对页（欢迎 / 粘贴邀请 / 核对确认 / 错误与重试）；真实账号的会话 / 收件箱 / 设置；`onTurnEnded` 调用通知规则与本地通知；断开 / 解除配对 | 手机端 `tsc`、Vite 生产构建通过；Chrome 390×844 / 844×390 走查配对全流程、方向页、演示会话与设置 |
 | 横屏与输入保留 | 低高度横屏配对页复用两列密集布局；切换方向保留配对步骤与已粘贴邀请；指纹按组换行且标签不折行；`sr-only` 实时区域不再误显示 | CDP 流程：欢迎 → 粘贴 271 字符邀请 → 旋转 → 确认 → 断开错误，输入保持；无头横向溢出 |
-| 尚未接线 | BLE GATT / ABF 与后台 BLE；手机端本地 SQLite（真实模式数据、未读、偏好仍用 localStorage）；通知点击深链与系统后台送达；Android 后台守候前台服务；原生方向锁定；iOS / Android 真机与 DSH 宿主内插件加载 | 见 06 §8.2 M2 剩余项与第 6 节真机用例 |
+| Android 真机与宿主插件 | 生成 debug APK；Android 16 / API 36 真机（MEIZU 21）与电脑 linkd 经 LAN 完成配对、在线同步、会话列表与轮次详情；Rust WSS 在握手时携带 `Sec-WebSocket-Protocol: agentbell.v1`；DSH Desktop `0.3.0-rc.2` 以本地 bundle 加载真实宿主插件，插件用 `sessionQuery` 兜底枚举与活动轮次 hydration | 真机显示会话与进行中轮次、`devices.online` 含配对设备；插件日志 `registered=100 active_hydrated=2`；linkd `event_count` 随 DSH 事件增长；`cargo test` 与全量测试通过 |
+| 尚未接线 | BLE GATT / ABF 与后台 BLE；手机端本地 SQLite（真实模式数据、未读、偏好仍用 localStorage）；通知点击深链与系统后台送达（手机退后台会主动断开 LAN，锁屏实时通知仍待原生后台方案）；Android 后台守候前台服务；iOS 真机与发布签名 | 见 06 §8.2 M2 剩余项与第 6 节真机用例 |
 
-**本轮本地限制**：验证环境没有完整 Xcode / Android SDK 与真机，因此 Tauri 层仅验证了 Rust 传输测试与 `cargo check`；手机界面在浏览器（含 CDP 模拟视口）完成走查，未构建 APK / IPA，也未做真实手机与电脑之间的 LAN 配对实测。浏览器独立运行没有 Tauri 传输命令，只能走演示模式。
+**本轮验证说明**：使用临时 Android SDK / NDK 与 Rust Android 目标构建了 universal debug APK（`apps/mobile/src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk`，产物目录被 git 忽略），并在 MEIZU 21（Android 16 / API 36）上完成 LAN 配对与同步实测；Chrome 浏览器走查仍只覆盖布局与演示模式。iOS 包、发布签名、系统级后台通知与耗电测量尚未验证。
 
 ### 12.2 M1 · 纵向切片（历史）
 

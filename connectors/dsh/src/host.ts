@@ -17,6 +17,11 @@ function cliEntryCandidates(): string[] {
   const candidates: string[] = [];
   if (process.env.AGENTBELL_CLI_ENTRY) candidates.push(process.env.AGENTBELL_CLI_ENTRY);
   try {
+    candidates.push(fileURLToPath(new URL('./bin/agentbell-dsh.mjs', import.meta.url)));
+  } catch {
+    // import.meta.url may be unavailable in a CJS bundle.
+  }
+  try {
     candidates.push(fileURLToPath(new URL('../bin/agentbell-dsh.mjs', import.meta.url)));
   } catch {
     // import.meta.url may be unavailable in a CJS bundle.

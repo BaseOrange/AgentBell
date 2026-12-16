@@ -1,4 +1,5 @@
-import { resolve } from 'node:path';
+import { appendFileSync, mkdirSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { ipcCall } from './ipc.ts';
 import { loadConfig, resolveDataDir, socketPath } from './config.ts';
 import { ensureDaemon, stopDaemon } from './host.ts';
@@ -23,9 +24,22 @@ export interface DshPluginConfig {
 export interface DshPluginContext {
   on(event: string, listener: (...args: unknown[]) => void): unknown;
   effect?(callback: () => void | (() => void)): unknown;
+  get?<T = unknown>(name: string): T | undefined;
   sessions?: {
     list?(): unknown[];
   };
+}
+
+/** Structural subset of DSH's optional `sessionQuery` service. */
+interface DshSessionQueryLike {
+  listSessions?(signal?: AbortSignal): Promise<unknown[]>;
+  listEvents?(sessionId: string): Promise<unknown[]>;
+  readEvent?(request: {
+    sessionId: string;
+    seq: number;
+    before?: number;
+    after?: number;
+  }): Promise<unknown>;
 }
 
 type BacklogItem =
@@ -131,14 +145,40 @@ function register(
 }
 
 /**
+ * Return the seq of the latest unclosed `turn/start` in lightweight query
+ * records, or null when the latest turn boundary is a `turn/end`.
+ */
+export function lastUnclosedTurnStartSeq(events: unknown[]): number | null {
+  for (let i = events.length - 1; i >= 0; i -= 1) {
+    const candidate = events[i];
+    if (!candidate || typeof candidate !== 'object') continue;
+    const record = candidate as { type?: unknown; seq?: unknown };
+    if (record.type !== 'turn/start' && record.type !== 'turn/end') continue;
+    return record.type === 'turn/start' && typeof record.seq === 'number' && Number.isFinite(record.seq)
+      ? record.seq
+      : null;
+  }
+  return null;
+}
+
+/**
  * DSH Host bundle entry. Registers listeners immediately, auto-starts linkd
  * through the CLI (unless autoStart=false), then drains the startup backlog in
  * arrival order. All failures stay inside this plugin and never throw into
  * DSH's emitter.
  */
 export function apply(ctx: DshPluginContext, config: DshPluginConfig = {}): void {
-  const log = config.log ?? ((message: string) => process.stderr.write(`[agentbell-dsh] ${message}\n`));
   const dataDir = resolve(config.dataDir ?? process.env.AGENTBELL_HOME ?? resolveDataDir());
+  const writeLog = config.log ?? ((message: string) => process.stderr.write(`[agentbell-dsh] ${message}\n`));
+  const log = (message: string): void => {
+    try {
+      mkdirSync(dataDir, { recursive: true });
+      appendFileSync(join(dataDir, 'plugin.log'), `${new Date().toISOString()} ${message}\n`);
+    } catch {
+      // Logging is diagnostic only.
+    }
+    writeLog(message);
+  };
   const autoStart = config.autoStart !== false;
   const backlog: BacklogItem[] = [];
   let bridge: DshBridge | null = null;
@@ -147,6 +187,7 @@ export function apply(ctx: DshPluginContext, config: DshPluginConfig = {}): void
   let connecting = false;
   let connectTimer: NodeJS.Timeout | null = null;
   let disposers: Array<() => void> = [];
+  let diagnosticLogCount = 0;
 
   const drain = (): void => {
     if (!bridge || !ready) return;
@@ -177,7 +218,8 @@ export function apply(ctx: DshPluginContext, config: DshPluginConfig = {}): void
   const submit = async (ops: Parameters<DshBridgeOptions['submit']>[0]): Promise<void> => {
     try {
       await ipcCall(socketPath(dataDir), { op: 'ingest', ops }, 5000);
-    } catch {
+    } catch (firstError) {
+      log(`ingest failed (${firstError instanceof Error ? firstError.message : String(firstError)}); restarting linkd`);
       await ensureDaemon({ dataDir });
       await ipcCall(socketPath(dataDir), { op: 'ingest', ops }, 5000);
     }
@@ -201,7 +243,10 @@ export function apply(ctx: DshPluginContext, config: DshPluginConfig = {}): void
         onDiagnostic: (diagnostic) => {
           diagnostics.push(diagnostic);
           if (diagnostics.length > 50) diagnostics.shift();
-          log(`reducer diagnostic: ${diagnostic.code}${diagnostic.event_type ? ` (${diagnostic.event_type})` : ''}`);
+          if (diagnosticLogCount < 20) {
+            diagnosticLogCount += 1;
+            log(`reducer diagnostic: ${diagnostic.code}${diagnostic.event_type ? ` (${diagnostic.event_type})` : ''}`);
+          }
         },
       });
       let listed: unknown[] = [];
@@ -210,10 +255,79 @@ export function apply(ctx: DshPluginContext, config: DshPluginConfig = {}): void
       } catch {
         listed = [];
       }
+      const headers: DshSessionHeader[] = [];
       for (const session of listed) {
         const header = normalizeSessionHeader(session);
-        if (header) backlog.push({ kind: 'created', header });
+        if (header) headers.push(header);
       }
+      const query = typeof ctx.get === 'function' ? ctx.get<DshSessionQueryLike>('sessionQuery') : undefined;
+      let queryListed = 0;
+      if (headers.length === 0 && query && typeof query.listSessions === 'function') {
+        try {
+          const records = await query.listSessions();
+          queryListed = Array.isArray(records) ? records.length : 0;
+          for (const record of (Array.isArray(records) ? records : []).slice(0, 100)) {
+            const source = record && typeof record === 'object' && 'header' in record
+              ? (record as { header?: unknown }).header
+              : record;
+            const header = normalizeSessionHeader(source);
+            if (header) headers.push(header);
+          }
+        } catch (error) {
+          log(`sessionQuery.listSessions failed (${error instanceof Error ? error.message : String(error)})`);
+        }
+      }
+      const initial: BacklogItem[] = headers.map((header) => ({ kind: 'created', header }));
+      let hydrated = 0;
+      if (query && typeof query.listEvents === 'function' && typeof query.readEvent === 'function') {
+        for (const header of headers.slice(0, 100)) {
+          try {
+            const events = await query.listEvents(header.id);
+            if (!Array.isArray(events)) continue;
+            const openStartSeq = lastUnclosedTurnStartSeq(events);
+            if (openStartSeq === null) continue;
+            const window = await query.readEvent({
+              sessionId: header.id,
+              seq: openStartSeq,
+              before: 0,
+              after: 0,
+            });
+            const target = window && typeof window === 'object'
+              ? (window as { target?: unknown }).target
+              : undefined;
+            if (!target || typeof target !== 'object') continue;
+            const start = target as {
+              type?: unknown;
+              seq?: unknown;
+              time?: unknown;
+              data?: { turn?: unknown };
+            };
+            const turn = start.data?.turn;
+            const iso = toIso(start.time);
+            if (start.type !== 'turn/start' || !Number.isInteger(turn) || typeof start.seq !== 'number' || !iso) {
+              continue;
+            }
+            initial.push({
+              kind: 'event',
+              rawSessionId: header.id,
+              event: {
+                type: 'turn/start',
+                seq: start.seq,
+                time: iso,
+                data: { turn: turn as number },
+              },
+            });
+            hydrated += 1;
+          } catch (error) {
+            log(`hydrate failed session=${header.id}: ${error instanceof Error ? error.message : String(error)}`);
+          }
+        }
+      }
+      backlog.unshift(...initial);
+      log(
+        `connected host=${status.host.host_id} listed=${listed.length} query=${queryListed}`
+        + ` registered=${headers.length} active_hydrated=${hydrated}`,
+      );
       ready = true;
       drain();
     } catch (error) {
