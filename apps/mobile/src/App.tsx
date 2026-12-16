@@ -10,21 +10,23 @@ import {
   type DemoData,
   type NotifyPrefs,
 } from './model.ts';
-import { useLayoutMode } from './useLayout.ts';
+import { useLayoutMode, useWindowSize } from './useLayout.ts';
 import { DetailPlaceholder, InboxList, Rail, SessionList, TabBar, type Section } from './components/Lists.tsx';
 import { SessionDetail, TurnDetail } from './components/Detail.tsx';
 import { SettingsPage } from './components/Settings.tsx';
 import { PairingScreen } from './components/Pairing.tsx';
-
-type Detail = { kind: 'session'; id: string } | { kind: 'turn'; id: string };
-type SettingsPageId = 'root' | 'orientation';
+import { requestNotificationPermission, showLocalNotification } from './sync/notify.ts';
+import { connectionLabel, useSync } from './sync/useSync.ts';
 
 const KEYS = {
-  paired: 'agentbell.paired',
-  prefs: 'agentbell.notifyPrefs',
+  prefs: 'agentbell.prefs',
   orientation: 'agentbell.orientation',
   read: 'agentbell.readTurns',
 } as const;
+
+type DetailTarget =
+  | { type: 'session'; sessionId: string }
+  | { type: 'turn'; turnId: string; from: 'sessions' | 'inbox' };
 
 function readStorage<T>(key: string, fallback: T): T {
   try {
@@ -39,7 +41,7 @@ function writeStorage(key: string, value: unknown): void {
   try {
     localStorage.setItem(key, JSON.stringify(value));
   } catch {
-    // A full or disabled localStorage must not break the UI.
+    // Storage can be unavailable in a restricted WebView; the current session still works.
   }
 }
 
@@ -47,240 +49,274 @@ function isOrientation(value: unknown): value is ScreenOrientation {
   return value === 'system' || value === 'portrait' || value === 'landscape';
 }
 
-async function deliverNotification(record: Parameters<typeof notificationCopy>[0]): Promise<boolean> {
-  const copy = notificationCopy(record);
-  const tauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
-  if (tauri) {
-    try {
-      const notification = await import('@tauri-apps/plugin-notification');
-      let granted = await notification.isPermissionGranted();
-      if (!granted) granted = (await notification.requestPermission()) === 'granted';
-      if (granted) {
-        notification.sendNotification({ title: copy.title, body: copy.body });
-        return true;
-      }
-      return false;
-    } catch {
-      return false;
-    }
-  }
-  if (typeof Notification === 'undefined') return false;
-  try {
-    if (Notification.permission === 'default') await Notification.requestPermission();
-    if (Notification.permission !== 'granted') return false;
-    new Notification(copy.title, { body: copy.body });
-    return true;
-  } catch {
-    return false;
-  }
+function readPrefs(): NotifyPrefs {
+  const stored = readStorage<Partial<NotifyPrefs>>(KEYS.prefs, {});
+  return {
+    completed: stored.completed ?? DEFAULT_NOTIFY_PREFS.completed,
+    failed: stored.failed ?? DEFAULT_NOTIFY_PREFS.failed,
+    aborted: stored.aborted ?? DEFAULT_NOTIFY_PREFS.aborted,
+    cancelled: stored.cancelled ?? DEFAULT_NOTIFY_PREFS.cancelled,
+  };
 }
 
 export default function App() {
-  const [paired, setPaired] = useState<boolean>(() => readStorage(KEYS.paired, false));
-  const [data, setData] = useState<DemoData>(() => createDemoData());
-  const [prefs, setPrefs] = useState<NotifyPrefs>(() => ({
-    ...DEFAULT_NOTIFY_PREFS,
-    ...readStorage<Partial<NotifyPrefs>>(KEYS.prefs, {}),
-  }));
+  const layout = useLayoutMode();
+  const viewport = useWindowSize();
+  const densePairing = layout !== 'compact' && viewport.width >= 560 && viewport.height < 560;
+  const [prefs, setPrefs] = useState<NotifyPrefs>(readPrefs);
   const [orientation, setOrientation] = useState<ScreenOrientation>(() => {
     const stored = readStorage<unknown>(KEYS.orientation, 'system');
     return isOrientation(stored) ? stored : 'system';
   });
-  const [readIds, setReadIds] = useState<Set<string>>(() => {
-    const stored = readStorage<string[] | null>(KEYS.read, null);
-    if (Array.isArray(stored)) return new Set(stored);
-    return new Set(data.turns.slice(2).map((turn) => turn.event_id));
-  });
+  const [demo, setDemo] = useState<DemoData>(() => createDemoData());
+  const sync = useSync({ prefs });
   const [section, setSection] = useState<Section>('sessions');
-  const [detail, setDetail] = useState<Detail | null>(null);
-  const [settingsPage, setSettingsPage] = useState<SettingsPageId>('root');
+  const [detail, setDetail] = useState<DetailTarget | null>(null);
+  const [settingsPage, setSettingsPage] = useState<'root' | 'orientation'>('root');
   const [toast, setToast] = useState<string | null>(null);
-  const toastTimer = useRef<number | undefined>(undefined);
-  const layout = useLayoutMode();
-  const split = layout === 'split';
+  const [readIds, setReadIds] = useState<Set<string>>(() => {
+    const saved = readStorage<unknown>(KEYS.read, null);
+    if (Array.isArray(saved)) return new Set(saved.filter((value): value is string => typeof value === 'string'));
+    return new Set(sync.mode === 'demo' ? demo.turns.slice(2).map((turn) => turn.event_id) : []);
+  });
+  const toastTimer = useRef<number | null>(null);
 
+  const isDemo = sync.mode === 'demo';
+  const hasHost = isDemo || (sync.mode === 'real' && Boolean(sync.account?.host));
+  const activeHost = isDemo ? demo.host : sync.hostInfo;
+  const activeSessions = isDemo ? demo.sessions : sync.sessions;
+  const activeTurns = isDemo ? demo.turns : sync.turns;
+  const hostName = activeHost?.name ?? '';
   const unreadIds = useMemo(
-    () => new Set(data.turns.filter((turn) => !readIds.has(turn.event_id)).map((turn) => turn.event_id)),
-    [data.turns, readIds],
+    () => new Set(activeTurns.filter((turn) => !readIds.has(turn.event_id)).map((turn) => turn.event_id)),
+    [activeTurns, readIds],
   );
-
-  useEffect(() => {
-    writeStorage(KEYS.paired, paired);
-  }, [paired]);
 
   useEffect(() => {
     writeStorage(KEYS.prefs, prefs);
   }, [prefs]);
 
   useEffect(() => {
+    writeStorage(KEYS.orientation, orientation);
+  }, [orientation]);
+
+  useEffect(() => {
     writeStorage(KEYS.read, [...readIds]);
   }, [readIds]);
 
-  useEffect(() => {
-    writeStorage(KEYS.orientation, orientation);
-    document.documentElement.dataset.orientation = orientation;
-    if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
-      import('@tauri-apps/api/core')
-        .then(({ invoke }) => invoke('set_screen_orientation', { orientation }))
-        .catch(() => undefined);
-    }
-  }, [orientation]);
-
   useEffect(
     () => () => {
-      if (toastTimer.current !== undefined) window.clearTimeout(toastTimer.current);
+      if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
     },
     [],
   );
 
-  const showToast = (text: string) => {
-    setToast(text);
-    if (toastTimer.current !== undefined) window.clearTimeout(toastTimer.current);
+  function showToast(message: string): void {
+    setToast(message);
+    if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(null), 3200);
-  };
+  }
 
-  const navigate = (next: Section) => {
+  function markRead(ids: string[]): void {
+    if (ids.length === 0) return;
+    setReadIds((current) => {
+      if (ids.every((id) => current.has(id))) return current;
+      const next = new Set(current);
+      for (const id of ids) next.add(id);
+      return next;
+    });
+  }
+
+  function navigate(next: Section): void {
     setSection(next);
     setDetail(null);
     setSettingsPage('root');
-  };
+  }
 
-  const openSession = (id: string) => {
-    setSettingsPage('root');
-    setDetail({ kind: 'session', id });
-  };
+  function openSession(sessionId: string): void {
+    setDetail({ type: 'session', sessionId });
+  }
 
-  const openTurn = (id: string) => {
-    setReadIds((current) => {
-      if (current.has(id)) return current;
-      const next = new Set(current);
-      next.add(id);
-      return next;
-    });
-    setDetail({ kind: 'turn', id });
-  };
+  function openTurn(turnId: string, from: 'inbox' | 'sessions'): void {
+    markRead([turnId]);
+    setDetail({ type: 'turn', turnId, from });
+  }
 
-  const handleDemoEnd = (result: SessionResult) => {
-    if (detail?.kind !== 'session') return;
-    const targetId = detail.id;
-    const { sessions, record } = endDemoTurn(data.sessions, targetId, result);
-    if (!record) {
-      showToast('当前会话不在运行中');
-      return;
-    }
-    setData((current) => ({ ...current, sessions, turns: [record, ...current.turns] }));
-    if (!shouldNotify(record, prefs)) {
-      showToast('本轮已结束；按当前提醒设置不通知');
-      return;
-    }
-    void deliverNotification(record).then((delivered) => {
-      showToast(delivered ? '本轮已结束，已生成本地通知' : '本轮已结束；当前环境未授权通知');
-    });
-  };
+  function goBack(): void {
+    if (detail?.type === 'turn' && detail.from === 'inbox') setSection('inbox');
+    setDetail(null);
+  }
 
-  const resetDemo = () => {
+  function startDemo(): void {
     const fresh = createDemoData();
-    setData(fresh);
+    setDemo(fresh);
     setReadIds(new Set(fresh.turns.slice(2).map((turn) => turn.event_id)));
+    setSection('sessions');
+    setDetail(null);
+    setSettingsPage('root');
+    sync.enterDemo();
+  }
+
+  function resetDemo(): void {
+    const fresh = createDemoData();
+    setDemo(fresh);
+    setReadIds(new Set(fresh.turns.slice(2).map((turn) => turn.event_id)));
+    setSection('sessions');
     setDetail(null);
     showToast('演示数据已重置');
-  };
+  }
 
-  if (!paired) {
+  function leaveDemo(): void {
+    sync.leaveDemo();
+    setSection('sessions');
+    setDetail(null);
+    setSettingsPage('root');
+  }
+
+  function handleDemoEnd(sessionId: string, result: SessionResult): void {
+    const outcome = endDemoTurn(demo.sessions, sessionId, result);
+    const record = outcome.record;
+    if (!record) {
+      showToast('这个会话当前不可结束');
+      return;
+    }
+    setDemo({ host: demo.host, sessions: outcome.sessions, turns: [record, ...demo.turns] });
+    if (!shouldNotify(record, prefs)) return;
+    void (async () => {
+      const granted = await requestNotificationPermission();
+      if (!granted) {
+        showToast('未获得系统通知权限，仅更新收件箱');
+        return;
+      }
+      const shown = await showLocalNotification(notificationCopy(record));
+      if (!shown) showToast('通知未发送，仅更新收件箱');
+    })();
+  }
+
+  function handleDisconnect(): void {
+    void sync.disconnect().then(() => {
+      setSection('sessions');
+      setDetail(null);
+      setSettingsPage('root');
+    });
+  }
+
+  if (!hasHost) {
     return (
       <div className={`app layout-${layout} orientation-${orientation}`}>
-        <PairingScreen onPreview={() => setPaired(true)} />
+        <div className={`pairing-host${densePairing ? ' layout-short pairing-dense' : ''}`}>
+          <PairingScreen
+            onPreview={startDemo}
+            pairing={sync.pairing}
+            onPair={sync.pairWithInvite}
+            onCancelPairing={sync.cancelPairing}
+          />
+        </div>
       </div>
     );
   }
 
-  const sessionForDetail =
-    detail?.kind === 'session' ? data.sessions.find((session) => session.session_id === detail.id) ?? null : null;
-  const turnForDetail =
-    detail?.kind === 'turn' ? data.turns.find((turn) => turn.event_id === detail.id) ?? null : null;
+  const showNavigation = !(layout === 'compact' && detail !== null);
+  const selectedSession = detail?.type === 'session'
+    ? activeSessions.find((session) => session.session_id === detail.sessionId) ?? null
+    : null;
 
-  const detailPane = (() => {
-    if (detail === null) {
-      if (!split) return null;
-      return <DetailPlaceholder kind={section === 'inbox' ? 'turn' : 'session'} />;
-    }
-    if (detail.kind === 'session') {
-      if (!sessionForDetail) {
-        return (
-          <div className="detail-pane placeholder-pane">
-            <div className="placeholder-inner">
-              <p>会话已移除</p>
-              <button type="button" className="text-button" onClick={() => setDetail(null)}>
-                返回
-              </button>
-            </div>
-          </div>
-        );
-      }
-      return (
-        <SessionDetail
-          session={sessionForDetail}
-          hostName={data.host.name}
-          onBack={() => setDetail(null)}
-          onDemoEnd={handleDemoEnd}
-        />
-      );
-    }
-    if (!turnForDetail) {
-      return (
-        <div className="detail-pane placeholder-pane">
-          <div className="placeholder-inner">
-            <p>记录不存在</p>
-            <button type="button" className="text-button" onClick={() => setDetail(null)}>
-              返回
-            </button>
-          </div>
-        </div>
-      );
-    }
-    return <TurnDetail turn={turnForDetail} hostName={data.host.name} onBack={() => setDetail(null)} />;
-  })();
-
-  const masterPane =
-    section === 'inbox' ? (
-      <InboxList
-        turns={data.turns}
-        hostName={data.host.name}
-        unreadIds={unreadIds}
-        selectedId={detail?.kind === 'turn' ? detail.id : null}
-        onSelect={openTurn}
-        onMarkAllRead={() => setReadIds(new Set(data.turns.map((turn) => turn.event_id)))}
+  let detailPane: ReactNode;
+  if (detail === null) {
+    detailPane = <DetailPlaceholder kind={section === 'inbox' ? 'turn' : 'session'} />;
+  } else if (detail.type === 'session') {
+    detailPane = selectedSession ? (
+      <SessionDetail
+        session={selectedSession}
+        hostName={hostName}
+        onBack={goBack}
+        onDemoEnd={isDemo ? (result) => handleDemoEnd(detail.sessionId, result) : undefined}
       />
     ) : (
-      <SessionList
-        sessions={data.sessions}
-        hostName={data.host.name}
-        selectedId={detail?.kind === 'session' ? detail.id : null}
-        onSelect={openSession}
-      />
+      <div className="detail-pane">
+        <header className="detail-header">
+          <button type="button" className="icon-button" onClick={goBack} aria-label="返回列表">
+            <span aria-hidden="true">‹</span>
+          </button>
+          <span className="detail-header-label">会话详情</span>
+        </header>
+        <div className="detail-scroll">
+          <div className="detail-inner">
+            <h1 className="detail-title">会话已移除</h1>
+            <p className="subtle detail-sub">电脑端已不再保留这个会话，结束记录仍会留在收件箱中。</p>
+          </div>
+        </div>
+      </div>
     );
+  } else {
+    const turn = activeTurns.find((item) => item.event_id === detail.turnId) ?? null;
+    detailPane = turn ? (
+      <TurnDetail turn={turn} hostName={hostName} onBack={goBack} />
+    ) : (
+      <div className="detail-pane">
+        <header className="detail-header">
+          <button type="button" className="icon-button" onClick={goBack} aria-label="返回列表">
+            <span aria-hidden="true">‹</span>
+          </button>
+          <span className="detail-header-label">结束记录</span>
+        </header>
+        <div className="detail-scroll">
+          <div className="detail-inner">
+            <h1 className="detail-title">记录暂不可用</h1>
+            <p className="subtle detail-sub">请回到列表选择另一条结束记录。</p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const masterPane = section === 'inbox' ? (
+    <InboxList
+      turns={activeTurns}
+      hostName={hostName}
+      unreadIds={unreadIds}
+      selectedId={detail?.type === 'turn' ? detail.turnId : null}
+      onSelect={(turnId) => openTurn(turnId, 'inbox')}
+      onMarkAllRead={() => markRead(activeTurns.map((turn) => turn.event_id))}
+    />
+  ) : (
+    <SessionList
+      sessions={activeSessions}
+      hostName={hostName}
+      selectedId={detail?.type === 'session' ? detail.sessionId : null}
+      onSelect={openSession}
+      demo={isDemo}
+      connected={isDemo || sync.connection.phase === 'online'}
+    />
+  );
 
   const settingsPane = (
     <SettingsPage
       page={settingsPage}
+      mode={isDemo ? 'demo' : 'real'}
       prefs={prefs}
       orientation={orientation}
-      hostName={data.host.name}
+      hostName={hostName}
+      host={activeHost}
+      connection={sync.connection}
+      permission={sync.permission}
       onPrefsChange={setPrefs}
-      onOrientationChange={(next) => {
-        setOrientation(next);
-        showToast(`屏幕方向：${next === 'system' ? '跟随系统' : next === 'portrait' ? '竖屏' : '横屏'}`);
-      }}
+      onOrientationChange={setOrientation}
       onOpenOrientation={() => setSettingsPage('orientation')}
       onBackFromOrientation={() => setSettingsPage('root')}
+      onRequestPermission={() => {
+        void sync.requestPermission();
+      }}
       onResetDemo={resetDemo}
+      onLeaveDemo={leaveDemo}
+      onDisconnect={handleDisconnect}
     />
   );
 
   let content: ReactNode;
   if (section === 'settings') {
     content = settingsPane;
-  } else if (split) {
+  } else if (layout === 'split') {
     content = (
       <div className="split">
         <div className="split-master">{masterPane}</div>
@@ -288,36 +324,42 @@ export default function App() {
       </div>
     );
   } else {
-    content = detailPane ?? masterPane;
+    content = detail !== null ? detailPane : masterPane;
   }
 
-  const showTabBar = layout === 'compact' && detail === null && !(section === 'settings' && settingsPage === 'orientation');
-  const showRail = layout !== 'compact';
-  const pageAnnouncement =
-    section === 'settings'
-      ? settingsPage === 'orientation'
-        ? '屏幕方向设置'
-        : '设置'
-      : detail === null
-        ? section === 'inbox'
-          ? '收件箱列表'
-          : '会话列表'
-        : detail.kind === 'turn'
-          ? '结束记录'
-          : '会话详情';
+  const showConnectionBanner = !isDemo && sync.connection.phase !== 'online';
+  const bannerText = sync.connection.error
+    ? sync.connection.error
+    : sync.connection.phase === 'reconnecting'
+      ? '与电脑的连接已断开，正在重连'
+      : connectionLabel(sync.connection.phase);
 
   return (
     <div className={`app layout-${layout} orientation-${orientation}`}>
-      {showRail && <Rail section={section} unreadCount={unreadIds.size} onNavigate={navigate} />}
+      {layout !== 'compact' && <Rail section={section} unreadCount={unreadIds.size} onNavigate={navigate} />}
+
       <div className="app-content">
-        <p className="visually-hidden" role="status" aria-live="polite">
-          {pageAnnouncement}
-        </p>
-        <main className="main-area">{content}</main>
-        {showTabBar && <TabBar section={section} unreadCount={unreadIds.size} onNavigate={navigate} />}
+        <main className="main-area">
+          {showConnectionBanner && (
+            <div
+              className={`connection-banner ${sync.connection.phase === 'error' ? 'banner-error' : 'banner-info'}`}
+              role="status"
+            >
+              {bannerText}
+            </div>
+          )}
+          {content}
+        </main>
+        {layout === 'compact' && showNavigation && (
+          <TabBar section={section} unreadCount={unreadIds.size} onNavigate={navigate} />
+        )}
+      </div>
+
+      <div className="sr-only" aria-live="polite">
+        {detail ? '正在查看详情' : section === 'inbox' ? '收件箱' : section === 'settings' ? '设置' : '会话'}
       </div>
       {toast && (
-        <div className="toast" role="status" aria-live="polite">
+        <div className="toast" role="status">
           {toast}
         </div>
       )}

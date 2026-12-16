@@ -1,6 +1,8 @@
-import type { ScreenOrientation } from '@agentbell/protocol';
+import type { HostInfo, ScreenOrientation } from '@agentbell/protocol';
 import type { NotifyPrefs } from '../model.ts';
 import { ORIENTATION_LABELS } from '../model.ts';
+import type { ConnectionState } from '../sync/client.ts';
+import { connectionLabel, type SyncMode } from '../sync/useSync.ts';
 import { IconBack, IconBell, IconChevron, IconLock, IconMonitor, IconOrientation } from '../icons.tsx';
 
 function Toggle({
@@ -99,29 +101,50 @@ export function OrientationPage({
 
 export function SettingsPage({
   page,
+  mode,
   prefs,
   orientation,
   hostName,
+  host,
+  connection,
+  permission,
   onPrefsChange,
   onOrientationChange,
   onOpenOrientation,
   onBackFromOrientation,
+  onRequestPermission,
   onResetDemo,
+  onLeaveDemo,
+  onDisconnect,
 }: {
   page: 'root' | 'orientation';
+  mode: SyncMode;
   prefs: NotifyPrefs;
   orientation: ScreenOrientation;
   hostName: string;
+  host: HostInfo | null;
+  connection: ConnectionState;
+  permission: boolean | null;
   onPrefsChange: (next: NotifyPrefs) => void;
   onOrientationChange: (next: ScreenOrientation) => void;
   onOpenOrientation: () => void;
   onBackFromOrientation: () => void;
+  onRequestPermission: () => void;
   onResetDemo: () => void;
+  onLeaveDemo: () => void;
+  onDisconnect: () => void;
 }) {
   if (page === 'orientation') {
     return <OrientationPage orientation={orientation} onChange={onOrientationChange} onBack={onBackFromOrientation} />;
   }
+  const demo = mode === 'demo';
+  const online = demo || connection.phase === 'online';
+  const agentName = (host?.agent ?? 'dsh').toUpperCase();
+  const deviceLine = demo
+    ? '演示数据 · DSH 0.2.0-demo'
+    : `${connectionLabel(connection.phase)} · ${agentName}${host?.app_version ? ` ${host.app_version}` : ''}`;
   const set = (key: keyof NotifyPrefs) => (value: boolean) => onPrefsChange({ ...prefs, [key]: value });
+
   return (
     <div className="settings-page">
       <div className="detail-scroll">
@@ -141,11 +164,14 @@ export function SettingsPage({
               <span className="device-copy">
                 <span className="setting-label">{hostName}</span>
                 <span className="setting-desc">
-                  <span className="online-dot" aria-hidden="true" /> 演示数据 · DSH 0.2.0
+                  <span className={`online-dot ${online ? '' : 'is-offline'}`} aria-hidden="true" /> {deviceLine}
                 </span>
               </span>
-              <span className="lane-tag">LAN</span>
+              <span className="lane-tag">{demo ? 'DEMO' : 'LAN'}</span>
             </div>
+            {!demo && connection.error && connection.phase !== 'online' && (
+              <p className="helper-line connection-helper">{connection.error}</p>
+            )}
           </section>
 
           <section className="settings-group" aria-labelledby="settings-notify">
@@ -153,6 +179,20 @@ export function SettingsPage({
               提醒
             </h2>
             <div className="settings-card">
+              <div className="setting-row">
+                <span className="setting-copy">
+                  <span className="setting-label">系统通知权限</span>
+                  <span className="setting-desc">未授权时，本轮结束只更新收件箱</span>
+                </span>
+                <button
+                  type="button"
+                  className="text-button"
+                  disabled={permission === true}
+                  onClick={onRequestPermission}
+                >
+                  {permission === true ? '已允许' : permission === null ? '检查权限' : '开启'}
+                </button>
+              </div>
               <Toggle
                 checked={prefs.completed}
                 label="本轮完成"
@@ -195,7 +235,7 @@ export function SettingsPage({
                 </span>
                 <span className="setting-copy">
                   <span className="setting-label">屏幕方向</span>
-                  <span className="setting-desc">只影响 AgentBell，选择后立即生效</span>
+                  <span className="setting-desc">仅影响 AgentBell 的显示方向</span>
                 </span>
                 <span className="setting-value">{ORIENTATION_LABELS[orientation]}</span>
                 <IconChevron width={18} height={18} />
@@ -215,18 +255,41 @@ export function SettingsPage({
               <div className="setting-row setting-static">
                 <span className="setting-copy">
                   <span className="setting-label">AgentBell</span>
-                  <span className="setting-desc">M1 预览 · 0.1.0</span>
+                  <span className="setting-desc">M2 LAN 预览 · 0.2.0</span>
                 </span>
               </div>
-              <div className="setting-row setting-static">
-                <span className="setting-copy">
-                  <span className="setting-label">演示数据</span>
-                  <span className="setting-desc">当前界面使用本地演示数据</span>
-                </span>
-                <button type="button" className="text-button" onClick={onResetDemo}>
-                  重置
-                </button>
-              </div>
+              {demo ? (
+                <>
+                  <div className="setting-row setting-static">
+                    <span className="setting-copy">
+                      <span className="setting-label">演示数据</span>
+                      <span className="setting-desc">当前界面使用本地演示数据</span>
+                    </span>
+                    <button type="button" className="text-button" onClick={onResetDemo}>
+                      重置
+                    </button>
+                  </div>
+                  <div className="setting-row setting-static">
+                    <span className="setting-copy">
+                      <span className="setting-label">连接电脑</span>
+                      <span className="setting-desc">退出演示，回到欢迎页开始配对</span>
+                    </span>
+                    <button type="button" className="text-button" onClick={onLeaveDemo}>
+                      退出演示
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <div className="setting-row setting-static">
+                  <span className="setting-copy">
+                    <span className="setting-label">已配对电脑</span>
+                    <span className="setting-desc">解除后清除本机令牌和缓存，需要重新配对</span>
+                  </span>
+                  <button type="button" className="text-button" onClick={onDisconnect}>
+                    解除配对
+                  </button>
+                </div>
+              )}
             </div>
           </section>
         </div>

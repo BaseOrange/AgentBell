@@ -92,11 +92,15 @@ export function SessionList({
   hostName,
   selectedId,
   onSelect,
+  demo = false,
+  connected = true,
 }: {
   sessions: SessionView[];
   hostName: string;
   selectedId: string | null;
   onSelect: (sessionId: string) => void;
+  demo?: boolean;
+  connected?: boolean;
 }) {
   const sorted = sortSessions(sessions);
   const running = sessions.filter((session) => session.state === 'running').length;
@@ -114,10 +118,10 @@ export function SessionList({
       <header className="page-head">
         <div className="page-title-row">
           <h1>会话</h1>
-          <span className="demo-badge">演示</span>
+          {demo && <span className="demo-badge">演示</span>}
         </div>
         <div className="host-line">
-          <span className="online-dot" aria-hidden="true" />
+          <span className={`online-dot ${connected ? '' : 'is-offline'}`} aria-hidden="true" />
           <span>{hostName} · DSH</span>
         </div>
         <p className="subtle summary-line">

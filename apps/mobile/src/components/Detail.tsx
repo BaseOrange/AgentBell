@@ -41,7 +41,7 @@ export function SessionDetail({
   session: SessionView;
   hostName: string;
   onBack: () => void;
-  onDemoEnd: (result: SessionResult) => void;
+  onDemoEnd?: (result: SessionResult) => void;
 }) {
   const running = session.state === 'running';
   return (
@@ -89,7 +89,7 @@ export function SessionDetail({
             </dl>
           </section>
 
-          {running && (
+          {running && onDemoEnd && (
             <section className="section-block demo-controls">
               <h2 className="section-heading">演示控制</h2>
               <p className="subtle small-note">

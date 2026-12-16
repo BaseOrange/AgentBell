@@ -2,7 +2,7 @@
 
 **Agent 每一轮结束，手机亮一次。** 一款用 Tauri 2 构建的 Agent 会话通知器：在手机上查看正在进行的 DSH 会话，在本轮真正结束时收到由手机本地生成的通知。
 
-当前仓库是 **M1 纵向切片**：协议、linkd、DSH 连接器与 CLI 已跑通；手机端已有可渲染的 Quiet Signal 界面与 Tauri 2 壳层脚手架，仍在使用演示数据，真实的 LAN / BLE 传输与原生后台能力待在 M2 接通。
+当前仓库已跑通 **M1 + M2 LAN 垂直切片**：协议、linkd、DSH 连接器 / CLI 与手机端真实 LAN 配对、WSS 同步、会话 / 收件箱、通知回调已经接通；手机端同时保留演示数据入口。BLE、本地 SQLite、系统级后台送达与 Android / iOS 真机构建仍待后续里程碑。
 
 - 设计文档：[docs/README.md](docs/README.md)（需求、架构、UI/UX、适配器、协议、测试与路线图，v0.3）
 - 视觉稿：[四屏竖屏基线](docs/assets/ui-mockup.svg) · [横竖屏与方向设置](docs/assets/ui-mockup-orientation.svg)
@@ -15,7 +15,7 @@
 | `packages/protocol` | 共享协议 v1：消息校验、ID、通知规则、快照分块、ABF / HMAC |
 | `services/linkd` | 电脑端守护进程：SQLite 事件日志、配对窗口、TLS + WSS 服务、快照与命令 |
 | `connectors/dsh` | DSH 适配器：事件归约器、16 组契约夹具、桥接队列、DSH 插件、`agentbell-dsh` CLI |
-| `apps/mobile` | 手机端：Tauri 2 + React + TypeScript + Vite；三档布局、会话/收件箱/详情/设置/配对界面 |
+| `apps/mobile` | 手机端：Tauri 2 + React + TypeScript + Vite；LAN 配对 / WSS 同步核心、Rust TLS 指纹固定传输、三档布局与 Quiet Signal 界面（另有演示模式） |
 | `docs` | 产品与工程文档、视觉稿、PNG 预览 |
 
 ## 快速开始
@@ -28,9 +28,19 @@ pnpm test          # 协议 + linkd + 连接器 + 手机模型测试
 pnpm typecheck     # 各 workspace 包的 TypeScript 检查
 pnpm build         # 各包构建 + 手机 Web 产物
 pnpm --filter @agentbell/mobile dev   # 浏览器预览 http://localhost:1420
+CARGO_HOME=/tmp/agentbell-cargo-home cargo test --manifest-path apps/mobile/src-tauri/Cargo.toml
 ```
 
 手机端预览支持键盘与鼠标操作：在配对页选择“先用演示数据预览”，或在浏览器控制台执行 `localStorage.setItem('agentbell.paired', 'true')` 后刷新。窗口宽度 ≥720 且高度 ≥320 时显示侧边 Rail + 主从分栏；宽 <720 且高 <560 时显示 Rail + 单栏（横屏短窗）；其余为底部三 Tab 的竖屏布局。设置 → 显示 → 屏幕方向可切换跟随系统 / 竖屏 / 横屏；浏览器里该设置只影响状态样式，真机上的方向锁定由原生壳层接入。
+
+### M2 LAN 配对预览
+
+```bash
+node connectors/dsh/bin/agentbell-dsh.mjs pair   # 启动 linkd 并打印 5 分钟有效的配对链接
+pnpm --filter @agentbell/mobile tauri dev         # 在 Tauri 壳层中打开手机端界面
+```
+
+在 Tauri 壳层中粘贴配对链接，核对电脑名称、LAN 地址与证书指纹后确认连接。配对与同步走 TLS 1.3 固定证书指纹 + WSS，邀请中的 LAN 地址需能被手机访问；浏览器独立预览没有 Tauri 传输命令，只用于布局与演示模式走查。当前邀请通过手动粘贴 `agentbell://pair?...` 链接或 `--json` 输出传递，二维码扫描与 BLE 尚未接入。
 
 ### DSH 连接器 CLI
 
@@ -61,7 +71,25 @@ pnpm --filter @agentbell/mobile tauri ios dev
 - 2026-12-16 的验证环境只有 Rust 命令行工具，没有完整 Xcode / Android SDK：本仓库已验证 Web 端构建、Chrome 渲染与 Rust `cargo check`，**尚未构建 Android APK 或 iOS 包，也未做真机测试**。
 - 若 `cargo` 需要可写的依赖缓存目录，可执行 `CARGO_HOME=/tmp/agentbell-cargo-home cargo check`（在 `apps/mobile/src-tauri` 下）。
 
-## M1 已完成 / 未完成
+## 里程碑进度
+
+### M2 · 手机端 LAN 垂直切片（已落地，待真机）
+
+**已完成**
+
+- 手机端同步核心：`agentbell://pair` 邀请解析与校验、可替换传输抽象、配对 / hello / 快照 / 增量 / 命令 / 重连状态机、通知记录回调与通知已发送标记；15 项同步测试通过。
+- Rust Tauri 传输：`wss_connect` / `wss_send` / `wss_close` 命令，TLS 1.3 + 自签证书 SHA-256 指纹校验，事件 `lan-event`；`cargo test` 2 项测试通过（连接成功、证书指纹不匹配拒绝）。
+- 手机端真实数据接线：配对页（欢迎 / 粘贴邀请 / 核对确认 / 错误与重试）、真实账号的会话与收件箱、设置页（连接状态、通知权限、断开与解除配对）、增量通知回调；演示模式与本地通知保持可用。
+- 视觉回归：390×844 / 844×390 下的欢迎、邀请、确认、错误、演示会话、收件箱、设置与屏幕方向页走查；低高度横屏配对页使用两列布局，旋转不丢表单状态。
+
+**尚未完成**
+
+- BLE GATT / ABF 传输、后台 BLE 与 Android 后台守候服务（本轮只做 LAN）。
+- 手机本地 SQLite 持久化；当前真实模式的会话、未读、设备账号与偏好仍存于 localStorage。
+- 通知点击深链、系统级通知权限与后台到达（本轮只验证了 Tauri / Web 本地通知调用路径）。
+- iOS / Android 真机构建、真机配对与耗电测量；DSH 插件在真实 DSH 宿主内的加载验证。
+
+### M1 已完成 / 未完成
 
 **已完成**
 
