@@ -15,6 +15,7 @@ import { DetailPlaceholder, InboxList, Rail, SessionList, TabBar, type Section }
 import { SessionDetail, TurnDetail } from './components/Detail.tsx';
 import { SettingsPage } from './components/Settings.tsx';
 import { PairingScreen } from './components/Pairing.tsx';
+import { applyScreenOrientation } from './orientation.ts';
 import { requestNotificationPermission, showLocalNotification } from './sync/notify.ts';
 import { connectionLabel, useSync } from './sync/useSync.ts';
 
@@ -98,6 +99,7 @@ export default function App() {
 
   useEffect(() => {
     writeStorage(KEYS.orientation, orientation);
+    void applyScreenOrientation(orientation);
   }, [orientation]);
 
   useEffect(() => {

@@ -10,6 +10,8 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::sync::{mpsc, Mutex};
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{connect_async_tls_with_config, Connector};
 
@@ -171,11 +173,20 @@ async fn run_connection(
         }
     };
     let connector = Connector::Rustls(Arc::new(config));
-    let connect = connect_async_tls_with_config(url, None, true, Some(connector));
+    let connect = async {
+        let mut request = url.into_client_request().map_err(|error| error.to_string())?;
+        request.headers_mut().insert(
+            "Sec-WebSocket-Protocol",
+            HeaderValue::from_static("agentbell.v1"),
+        );
+        connect_async_tls_with_config(request, None, true, Some(connector))
+            .await
+            .map_err(|error| error.to_string())
+    };
     let (ws, _) = match tokio::time::timeout(Duration::from_secs(12), connect).await {
         Ok(Ok(pair)) => pair,
         Ok(Err(error)) => {
-            emit(&app, LanEvent::closed(&connection_id, error.to_string(), None));
+            emit(&app, LanEvent::closed(&connection_id, error, None));
             return;
         }
         Err(_) => {
@@ -244,15 +255,65 @@ async fn run_connection(
     }
 }
 
-/// Persists the app-level orientation preference on the web side. The mobile shells hook
-/// their orientation mask (Android `setRequestedOrientation`, iOS supported orientations)
-/// into this command; desktop windows simply keep their resizable size.
+/// Applies the app-level orientation preference to the hosting Android activity.
+/// Desktop shells validate the preference and keep their resizable window.
 #[tauri::command]
-fn set_screen_orientation(orientation: String) -> Result<(), String> {
-    match orientation.as_str() {
-        "system" | "portrait" | "landscape" => Ok(()),
-        other => Err(format!("unsupported orientation: {other}")),
+async fn set_screen_orientation(app: AppHandle, orientation: String) -> Result<(), String> {
+    let mode = match orientation.as_str() {
+        "system" => -1_i32,    // SCREEN_ORIENTATION_UNSPECIFIED
+        "portrait" => 1_i32,   // SCREEN_ORIENTATION_PORTRAIT
+        "landscape" => 6_i32,  // SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        other => return Err(format!("unsupported orientation: {other}")),
+    };
+    #[cfg(target_os = "android")]
+    {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        app.run_on_main_thread(move || {
+            let _ = tx.send(apply_android_orientation(mode));
+        })
+        .map_err(|error| format!("failed to schedule orientation change: {error}"))?;
+        return tokio::time::timeout(Duration::from_secs(2), rx)
+            .await
+            .map_err(|_| "orientation change timed out".to_owned())?
+            .map_err(|_| "orientation change was cancelled".to_owned())?;
     }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, mode);
+        Ok(())
+    }
+}
+
+#[cfg(target_os = "android")]
+fn apply_android_orientation(mode: i32) -> Result<(), String> {
+    use jni::objects::{JObject, JValue};
+    use jni::JavaVM;
+
+    // `ndk_context` only exposes the Application context, which has no
+    // `setRequestedOrientation` method. Tao keeps the live Activity handle;
+    // use that so the call reaches the real window.
+    let context = tao::platform::android::prelude::main_android_context()
+        .ok_or_else(|| "android activity context is not ready".to_owned())?;
+    let vm = unsafe { JavaVM::from_raw(context.java_vm.cast()) }
+        .map_err(|error| format!("android JVM unavailable: {error}"))?;
+    let mut env = vm
+        .attach_current_thread()
+        .map_err(|error| format!("android JNI attach failed: {error}"))?;
+    let activity = unsafe { JObject::from_raw(context.context_jobject.cast()) };
+    let result = env.call_method(
+        &activity,
+        "setRequestedOrientation",
+        "(I)V",
+        &[JValue::Int(mode)],
+    );
+    std::mem::forget(activity);
+    if result.is_err() && env.exception_check().unwrap_or(false) {
+        let _ = env.exception_describe();
+        let _ = env.exception_clear();
+    }
+    result
+        .map(|_| ())
+        .map_err(|error| format!("setRequestedOrientation failed: {error}"))
 }
 
 #[tauri::command]

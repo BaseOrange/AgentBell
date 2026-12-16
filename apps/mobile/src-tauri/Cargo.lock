@@ -13,10 +13,13 @@ name = "agentbell-mobile"
 version = "0.1.0"
 dependencies = [
  "futures-util",
+ "jni",
+ "ndk-context",
  "rustls",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tao",
  "tauri",
  "tauri-build",
  "tauri-plugin-notification",
