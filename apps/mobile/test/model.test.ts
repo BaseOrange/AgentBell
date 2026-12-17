@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readdirSync } from 'node:fs';
+import { agentInitial, agentLabel, BRAND_DEFS, BRAND_KEYS, brandFor } from '../src/brands.ts';
 import {
   boardCounts,
   boardSessions,
@@ -160,5 +162,33 @@ test('demo data covers all three states out of the box', () => {
     running: 2,
     completed: 1,
   });
-  assert.equal(data.sessions.every((item) => item.agent === 'dsh'), true);
+  assert.deepEqual(
+    [...new Set(data.sessions.map((item) => item.agent))].sort(),
+    ['claude-code', 'deepseek', 'kimi', 'qwen', 'zhipu'],
+  );
+});
+
+test('every brand definition has a bundled SVG and common aliases resolve', () => {
+  const files = readdirSync(new URL('../src/assets/brands/', import.meta.url))
+    .filter((name) => name.endsWith('.svg'));
+  assert.equal(BRAND_DEFS.length, 41);
+  assert.equal(files.length, BRAND_DEFS.length);
+  for (const key of BRAND_KEYS) {
+    assert.equal(files.includes(`${key}.svg`), true, `missing ${key}.svg`);
+  }
+  assert.equal(brandFor('dsh')?.key, 'deepseek');
+  assert.equal(brandFor('DeepSeek-V4')?.key, 'deepseek');
+  assert.equal(brandFor('Claude Code')?.key, 'claude-code');
+  assert.equal(brandFor('claude_code')?.key, 'claude-code');
+  assert.equal(brandFor('glm')?.key, 'zhipu');
+  assert.equal(brandFor('MiniMax')?.key, 'minimax');
+  assert.equal(brandFor('opencodego')?.key, 'opencode');
+  assert.equal(brandFor('work-buddy')?.key, 'workbuddy');
+  assert.equal(brandFor('gemini-cli')?.key, 'gemini');
+  assert.equal(brandFor('qoder')?.key, 'qoder');
+  assert.equal(brandFor('unknown-agent'), null);
+  assert.equal(agentLabel('unknown-agent'), 'unknown agent');
+  assert.equal(agentLabel(''), 'Agent');
+  assert.equal(agentInitial('unknown-agent'), 'UA');
+  assert.equal(agentInitial('worker'), 'W');
 });

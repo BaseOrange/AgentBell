@@ -175,6 +175,24 @@ export function lastUnclosedTurnStartSeq(events: unknown[]): number | null {
 }
 
 /**
+ * Return the seq of the newest event of one type from the lightweight query
+ * records. Used to restore the brand identity of idle sessions on reconnect
+ * without replaying turn history.
+ */
+export function latestEventSeqOfType(events: unknown[], type: string): number | null {
+  for (let i = events.length - 1; i >= 0; i -= 1) {
+    const candidate = events[i];
+    if (!candidate || typeof candidate !== 'object') continue;
+    const record = candidate as { type?: unknown; seq?: unknown };
+    if (record.type !== type) continue;
+    return typeof record.seq === 'number' && Number.isFinite(record.seq) && record.seq >= 0
+      ? record.seq
+      : null;
+  }
+  return null;
+}
+
+/**
  * DSH Host bundle entry. Registers listeners immediately, auto-starts linkd
  * through the CLI (unless autoStart=false), then drains the startup backlog in
  * arrival order. All failures stay inside this plugin and never throw into
@@ -292,45 +310,40 @@ export function apply(ctx: DshPluginContext, config: DshPluginConfig = {}): void
       }
       const initial: BacklogItem[] = headers.map((header) => ({ kind: 'created', header }));
       let hydrated = 0;
+      let brandsHydrated = 0;
       if (query && typeof query.listEvents === 'function' && typeof query.readEvent === 'function') {
         for (const header of headers.slice(0, 100)) {
           try {
             const events = await query.listEvents(header.id);
             if (!Array.isArray(events)) continue;
             const openStartSeq = lastUnclosedTurnStartSeq(events);
-            if (openStartSeq === null) continue;
-            const window = await query.readEvent({
-              sessionId: header.id,
-              seq: openStartSeq,
-              before: 0,
-              after: 0,
-            });
-            const target = window && typeof window === 'object'
-              ? (window as { target?: unknown }).target
-              : undefined;
-            if (!target || typeof target !== 'object') continue;
-            const start = target as {
-              type?: unknown;
-              seq?: unknown;
-              time?: unknown;
-              data?: { turn?: unknown };
-            };
-            const turn = start.data?.turn;
-            const iso = toIso(start.time);
-            if (start.type !== 'turn/start' || !Number.isInteger(turn) || typeof start.seq !== 'number' || !iso) {
-              continue;
+            const brandSeq = latestEventSeqOfType(events, 'request/context');
+            const wanted = [...new Set(
+              [openStartSeq, brandSeq].filter((seq): seq is number => seq !== null),
+            )].sort((a, b) => a - b);
+            for (const seq of wanted) {
+              const window = await query.readEvent({
+                sessionId: header.id,
+                seq,
+                before: 0,
+                after: 0,
+              });
+              const target = window && typeof window === 'object'
+                ? (window as { target?: unknown }).target
+                : undefined;
+              if (!target || typeof target !== 'object') continue;
+              const event = normalizeSessionEvent(target);
+              if (!event) continue;
+              if (seq === openStartSeq) {
+                if (event.type !== 'turn/start') continue;
+                initial.push({ kind: 'event', rawSessionId: header.id, event });
+                hydrated += 1;
+              } else {
+                if (event.type !== 'request/context') continue;
+                initial.push({ kind: 'event', rawSessionId: header.id, event });
+                brandsHydrated += 1;
+              }
             }
-            initial.push({
-              kind: 'event',
-              rawSessionId: header.id,
-              event: {
-                type: 'turn/start',
-                seq: start.seq,
-                time: iso,
-                data: { turn: turn as number },
-              },
-            });
-            hydrated += 1;
           } catch (error) {
             log(`hydrate failed session=${header.id}: ${error instanceof Error ? error.message : String(error)}`);
           }
@@ -339,7 +352,7 @@ export function apply(ctx: DshPluginContext, config: DshPluginConfig = {}): void
       backlog.unshift(...initial);
       log(
         `connected host=${status.host.host_id} listed=${listed.length} query=${queryListed}`
-        + ` registered=${headers.length} active_hydrated=${hydrated}`,
+        + ` registered=${headers.length} active_hydrated=${hydrated} brands_hydrated=${brandsHydrated}`,
       );
       ready = true;
       drain();

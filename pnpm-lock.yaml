@@ -80,6 +80,31 @@ importers:
         specifier: ^0.28.2
         version: 0.28.2
 
+  connectors/qoder:
+    dependencies:
+      '@agentbell/linkd':
+        specifier: workspace:*
+        version: link:../../services/linkd
+      '@agentbell/protocol':
+        specifier: workspace:*
+        version: link:../../packages/protocol
+      qrcode-generator:
+        specifier: ^2.0.4
+        version: 2.0.4
+      qrcode-terminal:
+        specifier: ^0.12.0
+        version: 0.12.0
+    devDependencies:
+      '@types/node':
+        specifier: ^22.10.0
+        version: 22.20.8
+      '@types/qrcode-terminal':
+        specifier: ^0.12.2
+        version: 0.12.2
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+
   packages/dsh-bundle: {}
 
   packages/protocol: {}

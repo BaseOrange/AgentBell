@@ -13,6 +13,7 @@ import {
   type DshSessionHeader,
   type ReducerOp,
 } from '../src/reducer.ts';
+import { brandFromModel } from '../src/brands.ts';
 
 const HOST = 'host_0123456789abcdef';
 const RAW = 'dsh-session-1';
@@ -473,6 +474,51 @@ test('fixture 16: shareSummary off/on and notify_on_aborted only affect their ow
   const policy: HostPolicy = { notify_on_aborted: false, share_summary: true };
   assert.equal(policy.share_summary, true);
   assert.equal(policy.notify_on_aborted, false);
+});
+
+test('fixture 17: model identity wins over gateway provider and flows into end records', async () => {
+  assert.equal(brandFromModel('opencodego', 'deepseek-v4.1-flash'), 'deepseek');
+  assert.equal(brandFromModel('kuaipao', 'claude-opus-5-5'), 'claude');
+  assert.equal(brandFromModel('kuaipao', 'gpt-6.1-sol'), 'openai');
+  assert.equal(brandFromModel('opencodego', 'iceman-contributor-free'), 'opencode');
+  assert.equal(brandFromModel('zhipu', 'glm-4.6'), 'zhipu');
+  assert.equal(brandFromModel('moonshot', 'kimi-k2'), 'kimi');
+  assert.equal(brandFromModel('minimax', 'MiniMax-M2'), 'minimax');
+  assert.equal(brandFromModel('xai', 'grok-4'), 'grok');
+  assert.equal(brandFromModel('google', 'gemini-3-pro'), 'gemini');
+  assert.equal(brandFromModel('unknown', 'qwq-32b'), 'qwen');
+  assert.equal(brandFromModel('unknown', 'roo-code'), 'roocode');
+  assert.equal(brandFromModel('unknown', 'unknown-free'), null);
+
+  const h = new Harness();
+  await h.register();
+  assert.equal(h.reducer.snapshot()[0]!.agent, 'dsh');
+  const first = await h.event(RAW, 1, 'request/context', 0, {
+    provider: 'opencodego',
+    model: 'deepseek-v4.1-flash',
+  });
+  assert.equal(upserts(first)[0]!.session.agent, 'deepseek');
+  assert.equal(upserts(first)[0]!.session.state, 'idle');
+  // Repeating the same brand or an unknown identity is silent.
+  assert.equal((await h.event(RAW, 2, 'request/context', 1, {
+    provider: 'opencodego',
+    model: 'deepseek-v4.1-flash',
+  })).length, 0);
+  assert.equal((await h.event(RAW, 3, 'request/context', 2, {
+    provider: 'kuaipao',
+    model: 'unknown',
+  })).length, 0);
+  // A later model switch updates the logo brand and the eventual turn record.
+  const switched = await h.event(RAW, 4, 'request/context', 3, {
+    provider: 'opencodego',
+    model: 'claude-sonnet-5-5',
+  });
+  assert.equal(upserts(switched)[0]!.session.agent, 'claude');
+  await beginTurn(h, RAW, 5, 4, 1);
+  const done = ended(await endTurn(h, RAW, 6, 8, 1, 'completed'))[0]!.record;
+  assert.equal(done.agent, 'claude');
+  assert.equal(h.reducer.snapshot()[0]!.agent, 'claude');
+  h.ops = [];
 });
 
 test('sanitizeSummary is safe in isolation', () => {

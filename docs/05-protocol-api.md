@@ -1,23 +1,24 @@
 # 05 · 协议与 API
 
-> 版本：v0.5 · 2026-12-17  
-> 状态：与当前仓库实现对齐（DSH + Android + LAN）。BLE 传输与手动配对码 PAKE 尚未实现，仅在文末保留规划摘要。  
-> 关联：[需求](01-requirements.md) · [架构](02-architecture.md) · [DSH 适配](04-dsh-adapter.md) · [三态专题](07-focus-and-visual-pairing.md)
+> 版本：v0.5（Qoder 多 Agent 共享链路增补） · 2026-12-17  
+> 状态：与当前仓库实现对齐（DSH + Qoder + Android + LAN）。BLE 传输与手动配对码 PAKE 尚未实现，仅在文末保留规划摘要。  
+> 关联：[需求](01-requirements.md) · [架构](02-architecture.md) · [DSH 适配](04-dsh-adapter.md) · [Qoder 适配](08-qoder-adapter.md) · [三态专题](07-focus-and-visual-pairing.md)
 
 ## 1. 范围与当前链路
 
-本文定义电脑端（DSH 插件 + `agentbell-linkd`）与手机 App 之间的网络接口。当前只有一条真实链路：
+本文定义电脑端连接器（DSH 插件、Qoder 插件，均写入同一个 `agentbell-linkd`）与手机 App 之间的网络接口。当前只有一条真实链路：
 
 ```
-DSH 宿主事件
-  → 插件归约（三态 / 四结果）与 bridge 队列
+DSH 宿主事件 / Qoder 生命周期 hooks
+  → 对应插件归约（三态 / 四结果）与串行提交
   → 本机 IPC → linkd SQLite 事件日志（epoch / seq）
   → TLS 1.3 + 证书指纹固定 + WSS（子协议 agentbell.v1）
   → 手机 SyncClient → 本地账号快照 → 三态首页 / 本机通知
 ```
 
 - 没有公网 HTTP API、账号、云端、中继或推送服务。
-- **配对弹窗 API**（`/agentbell/api/*`）在电脑浏览器与 DSH 宿主之间使用，见 [04 §5](04-dsh-adapter.md)；它不是手机调用接口。
+- **配对入口**：DSH 的 `/agentbell/api/*` 在电脑浏览器与 DSH 宿主之间使用（见 [04 §5](04-dsh-adapter.md)）；Qoder 的 MCP `agentbell_pair` / `/agentbell-pair` 在同一 linkd 上创建或复用配对窗口（见 [08 §4](08-qoder-adapter.md)）。两者都不是手机调用接口。
+- **多 Agent 共享**：同一电脑的 DSH 与 Qoder 共用一个 linkd、一份事件日志、配对窗口与已配对设备；手机端只有一个 host，按快照/增量中的 `agent` 字段区分会话品牌。
 - 当前真实实现：LAN WSS 配对（扫码/粘贴邀请）、设备令牌鉴权、快照、增量事件、ack、心跳校时、重连。
 - 尚未实现：BLE 传输、手动配对码 PAKE、手机端 SQLite/Keystore、通知点击深链。
 
@@ -99,7 +100,7 @@ agentbell://pair?v=1&host_id=host_<16hex>&name=<电脑名>&pairing_id=pair_<16he
 | `fp` | 当前主机证书 SHA-256 指纹（64 位小写 hex） |
 | `ble` | 预留标记，当前 `0` |
 
-手机 `invite.ts` 解析并校验以上字段，随后构造 `wss://…/agentbell/v1` 与指纹。支持扫码、二维码图片和粘贴原始链接或 `agentbell-dsh pair --json` 输出的 JSON（取 `qr_payload`）。
+手机 `invite.ts` 解析并校验以上字段，随后构造 `wss://…/agentbell/v1` 与指纹。支持扫码、二维码图片和粘贴原始链接或 `agentbell-dsh pair --json` 输出的 JSON（取 `qr_payload`）。DSH「手机连接」与 Qoder `agentbell_pair` 的二维码都指向同一个 linkd 配对窗口；任一入口刷新都会替换未消费旧窗口，不影响已配对设备。
 
 > 当前 DSH 弹窗通过 `/agentbell/api/overview` 直接得到 `qr_payload` 与 `qr_image`，不暴露独立 secret 字段或设备令牌。
 
@@ -225,7 +226,7 @@ snapshot.end   { snapshot_id, digest }
 
 | `type` | payload | 手机本地动作 |
 |---|---|---|
-| `session.upsert` | `{ seq, epoch, session: SessionView }` | 按 `session_id` 插入/替换；更新三态分组；不通知 |
+| `session.upsert` | `{ seq, epoch, session: SessionView }` | 按 `session_id` 插入/替换；更新三态分组与品牌 Logo；不通知 |
 | `session.removed` | `{ seq, epoch, session_id, reason }` | 从本地投影删除会话；其历史结束记录按保留期处理；不通知 |
 | `turn.ended` | `{ seq, epoch, record: TurnRecord }` | 若 `record.event_id` 未见过则加入结束记录并调用通知判定；重复不处理 |
 | `policy.updated` | `{ seq, epoch, policy: HostPolicy }` | 更新本机策略副本；不直接触发通知 |
@@ -244,7 +245,7 @@ snapshot.end   { snapshot_id, digest }
 {
   "session_id": "ses_…",
   "title": "会话标题",
-  "agent": "dsh",
+  "agent": "deepseek",
   "origin": "user",
   "state": "running",
   "turn": 2,
@@ -256,6 +257,7 @@ snapshot.end   { snapshot_id, digest }
 ```
 
 - `state` 四值 `running | waiting_input | idle | error`；`origin` 二值 `user | derived`；`turn` 为非负整数；`activity` 可为 `null`。
+- `agent`（1–32 字符）是电脑端归约后的品牌 key（如 `deepseek`、`kimi`、`zhipu`、`claude-code`、`qwen`、`opencode`、`codex`，DSH 兼容默认 `dsh`，Qoder 为 `qoder`）；手机据此离线选择内置 Logo 与品牌名，未知 key 显示原值/首字母。真实模型的 `model` / `provider` 原文不进入协议或数据库，由 DSH reducer 从 `request/context` 在电脑端归约成该 key（见 [04 §3.2](04-dsh-adapter.md)）；同一会话后续模型切换会经 `session.upsert` 更新 `agent`。Qoder 使用独立的 `ses_` 会话 ID（`sha256("qoder:"+raw)` 前缀），与 DSH 的 ID 不冲突。
 - v0.5 手机不展示 `activity`、轮次详情、摘要或结束记录列表；它只参与协议传输与后续扩展。仍须遵守长度上限并脱敏。
 
 `TurnRecord`：
@@ -266,7 +268,7 @@ snapshot.end   { snapshot_id, digest }
   "host_id": "host_…",
   "session_id": "ses_…",
   "session_title": "会话标题",
-  "agent": "dsh",
+  "agent": "deepseek",
   "turn": 2,
   "result": "completed",
   "occurred_at": "2026-12-17T04:00:00.000Z",
@@ -275,7 +277,7 @@ snapshot.end   { snapshot_id, digest }
 }
 ```
 
-- `result` 四值 `completed | failed | cancelled | aborted`；`duration_ms` 可为 `null`；`summary` 可为 `null` 且 ≤160 码点。
+- `result` 四值 `completed | failed | cancelled | aborted`；`duration_ms` 可为 `null`；`summary` 可为 `null` 且 ≤160 码点。`agent` 取该轮结束时的会话品牌 key，只用于记录归属，不改变通知文案。
 - 手机三态映射（`model.ts`）：`session.state === running → 进行中`；`waiting_input | error → 需要人工介入`；空闲且最近一轮结果非 `completed` 或最近一轮为 failed 等 → `需要人工介入`；空闲且最近一轮 `completed` → `已完成`。协议 `result` 不因展示文案收敛而变化。
 
 ### 5.5 长度与内容上限
@@ -344,6 +346,7 @@ snapshot.end   { snapshot_id, digest }
 - 状态投影不包含对话正文、推理、代码、工具参数/输出；`activity.text` 与可选 `summary` 为有限元数据并须脱敏，通知永不使用它们。
 - linkd 事件日志默认保留 7 天/2,000 条，手机 `notified` 去重最多 200 条，turns 最多 2,000 条；不要依赖去重列表做长期审计。
 - 错误信息不回显 token/secret；配对接口与 DSH 弹窗 API 的来源校验现状与缺口见 [04 §5](04-dsh-adapter.md)。
+- Qoder 侧只上报生命周期 hook 的三态投影与清洗后的会话标题；不把完整 prompt、工具参数/输出、代码或路径写入 IPC 或协议。`agentbell_pair` 返回的 PNG 来自共享 linkd 的配对窗口，不单独返回 secret 文本；Qoder 插件不保存设备令牌。Qoder 自身 MCP 与命令的运行权限边界详见 [08 §6](08-qoder-adapter.md)。
 
 ## 8. 规划中：BLE（未实现，勿依赖）
 
@@ -353,10 +356,11 @@ snapshot.end   { snapshot_id, digest }
 - 通知优先级与分片：BLE 上结束事件应优先于快照块；移动端后台扫描/重连策略、iOS `bluetooth-central`、Android 前台服务 BLE 版本均未验证。
 - `abf.ts`、`secure.ts` 及 `pair.pake` 类型是早期基础/保留，linkd 当前拒绝 BLE 鉴权与手动 PAKE。恢复 BLE 前必须先补齐协议实现、测试与真实机型后台验证，并更新本文。
 
-## 9. 本版变更（v0.5）
+## 9. 本版变更（v0.5 与 Qoder 增补）
 
 - 清理旧版 v0.3 的收件箱/详情/焦点/静音时段/连接模式/公网 relay 描述，协议文档只描述当前 LAN 实现与明确的保留/规划项。
 - 明确实际握手：`pair.request → pair.ok → hello → hello.ok`，手动码 PAKE 未启用；明确错误码、关闭码、配对尝试与窗口限制。
 - 明确快照上限（100 会话 / 200 结束记录 / 45 KiB 块 / 64 KiB 帧）与客户端重组规则；明确 ack、心跳、退避重连与 Android 后台守候约束。
 - 通知文档改为 v0.5 两结局文案 + 本地资格：`prefs.completed` 与 `prefs.attention`；`cancelled` 不通知；`aborted` 需主机策略与手机偏好同时允许；`±120s` 新鲜度与 `event_id` 去重。
 - 其余旧规划内容（BLE、PAKE、云中继）移出当前承诺，只留规划说明。
+- **Qoder 增补**：同一 linkd / 配对设备 / 事件流服务 DSH 与 Qoder 两个连接器；Qoder hook 只使用 `Stop`/`StopFailure`/`SessionEnd` 作为结束，`agent` 固定为 `qoder`，会话 ID 采用独立 `ses_` 哈希前缀；配对入口增加 MCP `agentbell_pair` / `/agentbell-pair`。

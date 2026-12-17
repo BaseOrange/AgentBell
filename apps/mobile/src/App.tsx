@@ -14,8 +14,10 @@ import {
 } from './model.ts';
 import { useLayoutMode, useWindowSize } from './useLayout.ts';
 import { Rail, TabBar, type Tab } from './components/Lists.tsx';
+import { BrandMark } from './components/BrandMark.tsx';
 import { SettingsPage } from './components/Settings.tsx';
 import { PairingScreen } from './components/Pairing.tsx';
+import { agentLabel } from './brands.ts';
 import { applyScreenOrientation } from './orientation.ts';
 import { readNotificationPermission, requestNotificationPermission, showLocalNotification } from './sync/notify.ts';
 import {
@@ -82,10 +84,11 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [pageVisible, setPageVisible] = useState(() => !document.hidden);
 
   const isDemo = sync.mode === 'demo';
   const hasHost = isDemo || (sync.mode === 'real' && Boolean(sync.account?.host));
-  const activeHost = isDemo ? demo.host : sync.hostInfo;
+  const activeHost = isDemo ? null : sync.hostInfo;
   const activeSessions = isDemo ? demo.sessions : sync.sessions;
   const activeTurns = isDemo ? demo.turns : sync.turns;
   const hostName = activeHost?.name ?? '';
@@ -105,6 +108,14 @@ export default function App() {
     writeStorage(KEYS.orientation, orientation);
     void applyScreenOrientation(orientation);
   }, [orientation]);
+
+  // Background service keeps the sync alive in the background; stop the few
+  // logo animations while the WebView is hidden so they cost no battery there.
+  useEffect(() => {
+    const onVisibility = (): void => setPageVisible(!document.hidden);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
 
   // A lightweight once-a-minute repaint keeps elapsed time honest without a
   // timer loop or extra network work.
@@ -257,7 +268,7 @@ export default function App() {
 
   if (!hasHost) {
     return (
-      <div className={`app layout-${layout} orientation-${orientation}`}>
+      <div className={`app layout-${layout} orientation-${orientation}${pageVisible ? '' : ' motion-paused'}`}>
         <div className={`pairing-host${densePairing ? ' layout-short pairing-dense' : ''}`}>
           <PairingScreen
             onPreview={startDemo}
@@ -271,7 +282,7 @@ export default function App() {
   }
 
   return (
-    <div className={`app layout-${layout} orientation-${orientation}`}>
+    <div className={`app layout-${layout} orientation-${orientation}${pageVisible ? '' : ' motion-paused'}`}>
       {layout !== 'compact' && <Rail tab={tab} attentionCount={counts.attention} onNavigate={navigate} />}
 
       <div className="app-content">
@@ -417,25 +428,36 @@ function SessionsView({
                     <span className="quiet-group-count">{group.items.length}</span>
                   </h2>
                   {group.items.map((item) => (
-                    <article key={item.session.session_id} className="quiet-row" role="listitem">
-                      <div className="quiet-row-copy">
-                        <p className="quiet-title">{item.session.title || '未命名会话'}</p>
-                        <p className="quiet-line">{statusLine(item, nowMs)}</p>
-                      </div>
-                      {demo && item.status === 'running' && (
-                        <div className="quiet-demo-actions" aria-label="演示：标记本轮结果">
-                          {DEMO_END_OPTIONS.map((option) => (
-                            <button
-                              key={option.result}
-                              type="button"
-                              className="text-button"
-                              onClick={() => onDemoEnd(item.session.session_id, option.result)}
-                            >
-                              {option.label}
-                            </button>
-                          ))}
+                    <article key={item.session.session_id} className={`quiet-row is-${item.status}`} role="listitem">
+                      <BrandMark agent={item.session.agent} status={item.status} />
+                      <div className="quiet-row-main">
+                        <div className="quiet-row-copy">
+                          <p className="quiet-title">{item.session.title || '未命名会话'}</p>
+                          <p className="quiet-line">
+                            <span className="quiet-agent">{agentLabel(item.session.agent)}</span>
+                            {statusLine(item, nowMs) && (
+                              <>
+                                <span className="quiet-sep" aria-hidden="true">·</span>
+                                <span className="quiet-status">{statusLine(item, nowMs)}</span>
+                              </>
+                            )}
+                          </p>
                         </div>
-                      )}
+                        {demo && item.status === 'running' && (
+                          <div className="quiet-demo-actions" aria-label="演示：标记本轮结果">
+                            {DEMO_END_OPTIONS.map((option) => (
+                              <button
+                                key={option.result}
+                                type="button"
+                                className="text-button"
+                                onClick={() => onDemoEnd(item.session.session_id, option.result)}
+                              >
+                                {option.label}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     </article>
                   ))}
                 </section>

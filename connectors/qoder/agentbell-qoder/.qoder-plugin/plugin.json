@@ -1,0 +1,17 @@
+{
+  "name": "agentbell-qoder",
+  "displayName": "AgentBell for Qoder",
+  "version": "0.1.0",
+  "description": "Mirror Qoder sessions to AgentBell and open a phone pairing QR inside Qoder.",
+  "descriptionZh": "把 Qoder 会话的三态进度同步到 AgentBell 手机端，并在 Qoder 内显示配对二维码。",
+  "author": {
+    "name": "AgentBell"
+  },
+  "keywords": ["qoder-plugin", "agentbell", "sessions", "notifications"],
+  "category": "developer-tools",
+  "tags": ["hooks", "mcp", "command"],
+  "hooks": "./hooks/hooks.json",
+  "mcpServers": "./mcp.json",
+  "commands": "./commands/",
+  "skills": "./skills/"
+}

@@ -1,12 +1,12 @@
 # 04 · DSH 适配器设计
 
-> 版本：v0.5 · 2026-12-17  
+> 版本：v0.5（品牌识别增补） · 2026-12-17  
 > 适用：DSH（DeepSeek Harness）`0.3.0-rc.2` 上核对过的只读接口；DSH 处于 RC 阶段，升级时先跑事件夹具与契约测试  
 > 关联：[需求](01-requirements.md) · [架构](02-architecture.md) · [协议](05-protocol-api.md)
 
 ## 1. 范围与原则
 
-首版适配器是运行在 DSH 内的本机插件（`connectors/dsh`，bundle 包名 `@agentbell/dsh-bundle`），以及同仓库的用户级进程 `agentbell-linkd`（`services/linkd`）。它部署在运行 Agent 的电脑上，直接向已配对手机提供状态，不经过云端或中继。
+首版适配器是运行在 DSH 内的本机插件（`connectors/dsh`，bundle 包名 `@agentbell/dsh-bundle`），以及同仓库的用户级进程 `agentbell-linkd`（`services/linkd`）。它部署在运行 Agent 的电脑上，直接向已配对手机提供状态，不经过云端或中继。自 2026-12-17 品牌增补起，适配器还会从真实 `request/context` 事件识别模型 / Agent 品牌并写入会话投影的 `agent`，供手机离线显示 Logo。
 
 - 只读观察 DSH 已提交事件，维护手机需要的会话投影。
 - 以持久化事件 `turn/end` 作为本轮结束的唯一权威信号。
@@ -27,6 +27,7 @@
 | `turn/end` | `data: { turn, reason: TurnEndReason }`。 | 结束判定与结果映射的唯一来源。 |
 | `step/start`, `step/end` | `data: { turn, step }`。 | 可选的步骤计数；v0.5 首页不展示。 |
 | `assistant/message` | `data: { turn, step, message, stream, interrupted? }`。 | 可选摘要来源；`interrupted` 不单独判定结束。 |
+| `request/context` | 会话请求上下文事件，`data` 含实际 `provider` / `model`（真实会话样例：`provider: opencodego`, `model: deepseek-v4.1-flash`）。 | 只读 `provider` / `model` 推断品牌写入 `agent`；不转发完整上下文，不改轮次状态。 |
 | `tool/call` | 含 `turn, step, callId, name, arguments`。 | 仅投影工具名与活动状态；**不读取或转发 `arguments`**。 |
 | `tool/result` | 含 `turn, step, message, error?`。 | 仅更新活动状态；**不读取输出或错误详情**。 |
 | `user/message` | 事件类型存在。 | 标题回退候选；不转发正文。 |
@@ -35,7 +36,7 @@
 | `session/created` | `(session: Session) => void`。 | 发现后续创建的新会话并登记初始投影。 |
 | `api-session/removed` | `(sessionId) => void`。 | 从手机板移除被删除会话。 |
 | `ctx.sessions` | 可选服务，提供 `list()`、`get(id)` 等。运行中 `list()` 可能为空，不代表没有持久化会话。 | 启动时优先枚举；为空时用 `sessionQuery` 兜底。 |
-| `ctx.get('sessionQuery')` | 可选服务；`listSessions(signal?)` 返回 newest-first 的 `{ header, live, persisted? }`；`listEvents(sessionId)` 返回 `{ type, seq, time, surface }`；`readEvent({ sessionId, seq, before, after })` 返回完整事件。 | 启动枚举与未闭合轮次 hydration；不是结束信号。 |
+| `ctx.get('sessionQuery')` | 可选服务；`listSessions(signal?)` 返回 newest-first 的 `{ header, live, persisted? }`；`listEvents(sessionId)` 返回 `{ type, seq, time, surface }`；`readEvent({ sessionId, seq, before, after })` 返回完整事件。 | 启动枚举、未闭合轮次与最新 `request/context` 品牌 hydration；不是结束信号。 |
 
 明确**不可**作为结束判定：`agent/status`、`agent/turn-stopping`、`whenIdle()`、`api-session/status(false)`、长时间无新事件、链路断开或电脑休眠。
 
@@ -46,6 +47,7 @@ DSH Desktop
  ├─ 会话日志 / 事件总线（唯一事实来源）
  ├─ agentbell 插件（connectors/dsh）
  │    ├─ reducer.ts        事件 → 投影操作
+ │    ├─ brands.ts         provider/model → 手机品牌 key
  │    ├─ bridge.ts         有界队列、重试、IPC 提交
  │    ├─ daemon.ts         拉起 / 查询 linkd、IPC 请求分发
  │    ├─ pairing-ui.ts     同源配对 API 与会话窗口入口客户端
@@ -89,16 +91,21 @@ agentbell-linkd（services/linkd，Node 进程）
   | `interrupted` | `cancelled` | 需要人工介入（最近轮未完成） | 不通知 |
   | `forked` | 不生成结束记录 | 更新会话状态，不提醒 | 不通知 |
 - **三态投影**：会话 `state` 由 DSH 状态与最近结束原因得出；`waiting_input` 与 `error` 是「需要人工介入」的两个来源。explain 行见 [03](03-ui-ux-design.md)。
+- **品牌投影**：`session.upsert` 的 `agent` 字段在会话首次出现时为 `dsh`（手机显示为 DeepSeek 品牌）。收到 `request/context` 后按以下优先级识别（`connectors/dsh/src/brands.ts` 的 `brandFromModel(provider, model)`）：
+  1. 先在 `model` 的字符串（或对象中的 `id` / `model` / `provider` / `name`，截断至 200 字符）中匹配模型品牌规则；未命中再看 `provider`。真实模型优先于网关提供方，避免把经 `opencodego` / `kuaipao` 转发的 Claude / GPT 误认成网关品牌。
+  2. 常见模型分支：`deepseek`、`kimi/moonshot`、`glm/chatglm/zhipu`、`minimax/abab`、`grok`、`gemini/gemma`、`qwen/qwq/qvq/tongyi`、`claude`（先匹配 `claude-code` / `claude code`）、`codex`、`gpt/chatgpt/openai`、`doubao/skylark`、`hunyuan`、`wenxin/ernie`、`spark`、`baichuan`、`yi`、`sensenova`、`stepfun`、`longcat`、`internlm`、`siliconcloud/siliconflow`、`ollama`、`mistral/mixtral`、`cohere/command-r`、`perplexity/sonar`，以及 Coding Agent 品牌 `opencode`、`qoder`、`workbuddy`、`claude-code`、`codex`、`cursor`、`copilot`、`windsurf`、`trae`、`cline`、`roocode`、`antigravity`、`kiro`、`junie`、`devin`、`amp`、`manus`。
+  3. 仅当识别成功且不同于当前 `agent` 时更新投影并发出 `session.upsert`；无法识别时保留上一次已知品牌（初始为 `dsh`），绝不因为品牌事件改动 `state`、`current_turn` 或产生结束记录。`session.upsert` 与 `turn.ended.record` 都携带当前 `agent`。
+  4. linkd 不解析模型名，只存储并分发 `agent`；手机端（`apps/mobile/src/brands.ts`）做展示 key/别名/前缀的离线映射与首字母兜底。`dsh` 是唯一默认兼容别名，不向手机下发 `model` / `provider` 原文（`request/context` 仅在电脑端 reducer 内消费，不进入数据库或协议）。
+- **文案边界**：手机通知仍只有两结局 + 会话标题，不展示模型名或品牌；品牌只影响列表的 Logo 与品牌标签。
 - **写入顺序**：`turn/end` 在同一事务内先写 `session.upsert` 再写 `turn.ended`，确保手机不会先收到结束再看到旧状态。
 - **结束条数**：同一会话多轮各自独立记录，按轮次键去重；手机只展示最近 5 条已完成会话，但计数覆盖全部会话。
 
 ## 4. 启动枚举与 hydration
 
 1. 先尝试 `ctx.sessions.list()`；为空时回退 `ctx.get('sessionQuery')?.listSessions()`，最多取前 100 条。
-2. 对每个候选查找最新未闭合的 `turn/start`（通过 `listEvents` 定位边界，再用 `readEvent` 读取）。
-3. 将「已结束轮次」的补全交给事件日志边界；对仍在运行的轮次把轮次开始事件注入内存 backlog，由归约器恢复运行态，**不伪造 `turn/end`**。
-4. 恢复出的活动轮次只用于显示「进行中」，不产生本地通知。
-5. 运行中若 `sessionQuery` 不可用，记录降级日志，不抛到 DSH 事件总线。
+2. 对每个候选通过 `listEvents` 定位两类事件的最新 `seq`：最近未闭合的 `turn/start`（`lastUnclosedTurnStartSeq`）与最新 `request/context`（`latestEventSeqOfType`），再用 `readEvent` 读取；两者按 `seq` 升序注入。
+3. 恢复出的活动轮次只用于显示「进行中」，**不伪造 `turn/end`**；恢复出的 `request/context` 只走 reducer 的品牌分支，所以插件重连后列表仍能显示最后已知 Logo，也不产生本地通知。
+4. `sessionQuery` 不可用或读取失败时记录降级日志（`hydrated` / `brands_hydrated` 仅在调试桥接日志输出），不抛到 DSH 事件总线；缺品牌时由 `dsh` → DeepSeek 兼容回落。
 
 ## 5. 在 DSH 内可视化配对
 
@@ -120,10 +127,11 @@ agentbell-linkd（services/linkd，Node 进程）
 
 ## 6. 验证与限制
 
-- 已通过：DSH 事件夹具 16 组归约测试、真实 linkd 的 LAN 端到端（配对 → `turn/end` → 三态更新 → 通知）、Android 真机连接（在事件桥接生效前曾出现 0 会话，后已修复）。
+- 已通过：DSH 事件夹具 17 组归约测试（新增 `request/context` 品牌优先级、去重与记录 `agent`）、真实 linkd 的 LAN 端到端（配对 → `turn/end` → 三态更新 → 通知）、Android 真机连接（在事件桥接生效前曾出现 0 会话，后已修复）。真实会话样例中的 `opencodego / deepseek-v4.1-flash` 应显示 DeepSeek 品牌；模型或网关变更会在下一条 `request/context` 到达时更新 Logo，无需重连。
 - 已知限制：
   - DSH 升级可能改变事件信封、服务名或 slot 名称；每次升级前先重跑夹具与弹窗冒烟。
+  - 品牌识别是本地启发式（规则见 `brands.ts`）：私有多模型聚合网关若模型名和 provider 都不含已知品牌文本，就保留 `dsh` 或上一次已知品牌；新模型需补规则并同步手机端 key。
   - 标题更新事件尚未单独订阅；会话标题以创建/投影值为准，更新延迟到下次会话事件或重连快照。
   - 删除事件与 DSH 会话删除的精确时机仍需持续核对。
   - 当前仅 DSH 桌面端验证；DSH Web/CLI 运行环境未验证。
-- 后续工作：补齐 `doctor`、多 Agent 适配器统一投影接口、DSH 真实事件流回归夹具、卸载清理。
+- 后续工作：补齐 `doctor`、把 DSH / Qoder 已验证的投影契约抽成统一适配器接口、DSH 真实事件流回归夹具、卸载清理。Qoder 适配器与共享 linkd 模型见 [08](08-qoder-adapter.md)。

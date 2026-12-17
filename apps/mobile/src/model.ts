@@ -147,7 +147,7 @@ export function createDemoData(nowMs = Date.now()): DemoData {
     {
       session_id: sid('migration'),
       title: '生成数据库迁移脚本',
-      agent: 'dsh',
+      agent: 'zhipu',
       origin: 'user',
       state: 'waiting_input',
       turn: 2,
@@ -159,7 +159,7 @@ export function createDemoData(nowMs = Date.now()): DemoData {
     {
       session_id: sid('login'),
       title: '修复登录接口超时问题',
-      agent: 'dsh',
+      agent: 'deepseek',
       origin: 'user',
       state: 'running',
       turn: 3,
@@ -171,7 +171,7 @@ export function createDemoData(nowMs = Date.now()): DemoData {
     {
       session_id: sid('release'),
       title: '整理发布说明与变更记录',
-      agent: 'dsh',
+      agent: 'kimi',
       origin: 'user',
       state: 'running',
       turn: 1,
@@ -183,7 +183,7 @@ export function createDemoData(nowMs = Date.now()): DemoData {
     {
       session_id: sid('virtual-list'),
       title: '重构会话列表虚拟滚动',
-      agent: 'dsh',
+      agent: 'qwen',
       origin: 'user',
       state: 'idle',
       turn: 2,
@@ -195,7 +195,7 @@ export function createDemoData(nowMs = Date.now()): DemoData {
     {
       session_id: sid('dependency'),
       title: '排查构建缓存失效',
-      agent: 'dsh',
+      agent: 'claude-code',
       origin: 'user',
       state: 'error',
       turn: 1,

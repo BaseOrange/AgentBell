@@ -5,6 +5,7 @@ import {
   sha256HexOfText,
 } from '@agentbell/protocol';
 import type { SessionResult, SessionState, SessionView, TurnRecord } from '@agentbell/protocol';
+import { brandFromModel } from './brands.ts';
 
 /** The subset of the DSH SessionHeader the projector relies on (docs/04 §4.4). */
 export interface DshSessionHeader {
@@ -91,6 +92,8 @@ interface SessionProjection {
   rawSessionId: string;
   sessionId: string;
   title: string;
+  /** Brand key used by the phone to select an offline Agent logo. */
+  agent: string;
   titleSource: 'header' | 'fallback' | 'first-user-message';
   origin: 'user' | 'derived';
   parentSessionId: string | null;
@@ -292,6 +295,7 @@ export class DshSessionReducer {
       rawSessionId: header.id,
       sessionId,
       title: headerTitle || 'DSH 会话',
+      agent: 'dsh',
       titleSource: headerTitle ? 'header' : 'fallback',
       origin,
       parentSessionId: typeof parent === 'string' && parent.length > 0 ? await protocolSessionId(parent) : null,
@@ -348,7 +352,7 @@ export class DshSessionReducer {
     return {
       session_id: p.sessionId,
       title: p.title,
-      agent: 'dsh',
+      agent: p.agent,
       origin: p.origin,
       state,
       turn,
@@ -545,7 +549,7 @@ export class DshSessionReducer {
             host_id: this.hostId,
             session_id: projection.sessionId,
             session_title: projection.title,
-            agent: 'dsh',
+            agent: projection.agent,
             turn,
             result: mapping.result,
             occurred_at: event.time,
@@ -574,6 +578,17 @@ export class DshSessionReducer {
         case 'api-session/status':
           // Initial reconciliation only: never ends a turn or changes its result.
           return;
+        case 'request/context': {
+          // The phone chooses a brand logo from this stable key. Model beats
+          // gateway provider (see brands.ts); unknown contexts keep the last
+          // known agent or fall back to dsh, and never touch turn state.
+          const brand = brandFromModel(data.provider, data.model);
+          if (!brand || brand === projection.agent) return;
+          projection.agent = brand;
+          this.touch(projection, event.time);
+          this.push({ kind: 'session.upsert', session: this.viewFor(projection) });
+          return;
+        }
         case 'api-session/removed':
           this.onSessionRemoved(rawSessionId, 'removed');
           return;

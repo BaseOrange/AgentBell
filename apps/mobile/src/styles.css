@@ -2501,8 +2501,7 @@ input:focus-visible {
   background: var(--ab-text-3);
 }
 
-.tone-attention .quiet-group-title,
-.tone-attention .quiet-line {
+.tone-attention .quiet-group-title {
   color: var(--ab-attention);
 }
 
@@ -2517,27 +2516,10 @@ input:focus-visible {
 
 .tone-running .quiet-dot {
   background: var(--ab-running);
-  animation: quiet-breathe 3.6s ease-in-out infinite;
 }
 
 .tone-completed .quiet-group-title {
   color: var(--ab-text-2);
-}
-
-@keyframes quiet-breathe {
-  0%,
-  100% {
-    opacity: 0.35;
-  }
-  50% {
-    opacity: 1;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .tone-running .quiet-dot {
-    animation: none;
-  }
 }
 
 .quiet-group-count {
@@ -2550,10 +2532,8 @@ input:focus-visible {
 
 .quiet-row {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 4px 16px;
+  align-items: center;
+  gap: 12px;
   padding: 11px 0;
   border-bottom: 1px solid var(--ab-divider);
 }
@@ -2562,8 +2542,17 @@ input:focus-visible {
   border-bottom: 0;
 }
 
+.quiet-row-main {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+  min-width: 0;
+}
+
 .quiet-row-copy {
-  flex: 1 1 180px;
+  flex: 1 1 150px;
   min-width: 0;
 }
 
@@ -2576,28 +2565,199 @@ input:focus-visible {
 }
 
 .quiet-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 6px;
   margin: 2px 0 0;
-  color: var(--ab-text-2);
+  color: var(--ab-text-3);
   font-size: 13px;
   line-height: 1.55;
 }
 
-.tone-running .quiet-line {
+.quiet-agent {
   color: var(--ab-text-2);
+  font-weight: 500;
+  letter-spacing: 0.01em;
 }
 
-.tone-completed .quiet-line {
+.quiet-sep {
   color: var(--ab-text-3);
+}
+
+.quiet-status {
+  color: var(--ab-text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.tone-attention .quiet-agent,
+.tone-attention .quiet-status {
+  color: var(--ab-attention);
+}
+
+.tone-attention .quiet-sep {
+  color: rgba(255, 194, 102, 0.55);
+}
+
+.tone-running .quiet-status {
+  color: var(--ab-running);
+}
+
+.tone-completed .quiet-status {
+  color: var(--ab-text-3);
+}
+
+/* Brand tile + three quiet state effects. Only the 50 px orbit and the
+   attention halo animate; both are opacity/transform on tiny elements. */
+.brand-mark {
+  position: relative;
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--ab-divider);
+  border-radius: 11px;
+  background: var(--ab-surface-1);
+}
+
+.brand-art {
+  display: block;
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+}
+
+.brand-glyph {
+  color: var(--ab-text);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1;
+}
+
+.brand-halo {
+  position: absolute;
+  inset: -4px;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  pointer-events: none;
+}
+
+.brand-mark.is-running {
+  border-color: rgba(98, 230, 167, 0.34);
+}
+
+.brand-mark.is-running .brand-halo {
+  border-color: rgba(98, 230, 167, 0.15);
+}
+
+.brand-orbit {
+  position: absolute;
+  top: -6px;
+  left: -6px;
+  width: 50px;
+  height: 50px;
+  color: var(--ab-running);
+  pointer-events: none;
+  transform-origin: center;
+  animation: brand-orbit 4.8s linear infinite;
+}
+
+.brand-mark.is-attention {
+  border-color: rgba(255, 194, 102, 0.5);
+  background: var(--ab-surface-1);
+}
+
+.brand-mark.is-attention .brand-halo {
+  border-color: rgba(255, 194, 102, 0.42);
+  animation: brand-alert 3.2s ease-in-out infinite;
+}
+
+.brand-pip {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  background: var(--ab-attention);
+  box-shadow: 0 0 0 2px var(--ab-black);
+  transform: rotate(45deg);
+}
+
+.brand-mark.is-completed {
+  border-color: #1b211d;
+}
+
+.brand-mark.is-completed .brand-art {
+  filter: grayscale(0.55);
+  opacity: 0.6;
+}
+
+.brand-mark.is-completed .brand-glyph {
+  color: var(--ab-text-3);
+}
+
+.brand-check {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1px solid rgba(98, 230, 167, 0.5);
+  border-radius: 50%;
+  background: var(--ab-black);
+  color: var(--ab-success);
+}
+
+@keyframes brand-orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes brand-alert {
+  0%,
+  100% {
+    opacity: 0.28;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+
+.motion-paused .brand-orbit,
+.motion-paused .brand-mark.is-attention .brand-halo {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .brand-orbit,
+  .brand-mark.is-attention .brand-halo {
+    animation: none;
+  }
+
+  .brand-mark.is-attention .brand-halo {
+    opacity: 0.7;
+  }
 }
 
 .quiet-demo-actions {
   display: flex;
   flex: 0 0 auto;
-  gap: 12px;
+  gap: 4px 14px;
   align-items: center;
+  margin-left: auto;
 }
 
 .quiet-demo-actions .text-button {
+  margin-left: 0;
+  padding: 8px 2px;
   min-height: 44px;
   color: var(--ab-text-2);
   font-size: 13px;

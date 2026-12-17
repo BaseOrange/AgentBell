@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import type { ProjectionOp } from '@agentbell/linkd';
 import { DshBridge } from '../src/bridge.ts';
 import {
+  latestEventSeqOfType,
   lastUnclosedTurnStartSeq,
   normalizeSessionEvent,
   normalizeSessionHeader,
@@ -165,4 +166,17 @@ test('plugin hydration finds only the latest unclosed turn start', () => {
   assert.equal(lastUnclosedTurnStartSeq([
     { type: 'turn/end', seq: 3 },
   ]), null);
+});
+
+test('plugin hydration locates the newest model-context event', () => {
+  const events = [
+    { type: 'request/context', seq: 2 },
+    { type: 'turn/end', seq: 9 },
+    { type: 'request/context', seq: 7 },
+  ];
+  assert.equal(latestEventSeqOfType(events, 'request/context'), 7);
+  assert.equal(latestEventSeqOfType(events, 'missing/type'), null);
+  assert.equal(latestEventSeqOfType([{ type: 'request/context', seq: -1 }], 'request/context'), null);
+  assert.equal(latestEventSeqOfType([{ type: 'request/context', seq: '3' }], 'request/context'), null);
+  assert.equal(latestEventSeqOfType([], 'request/context'), null);
 });
