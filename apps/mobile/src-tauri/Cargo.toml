@@ -1,6 +1,6 @@
 [package]
 name = "agentbell-mobile"
-version = "0.1.0"
+version = "0.5.0"
 description = "AgentBell mobile shell"
 authors = ["AgentBell"]
 edition = "2021"

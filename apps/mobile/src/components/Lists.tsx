@@ -1,18 +1,20 @@
 import type { ReactNode } from 'react';
 import { IconFocus, IconSettings } from '../icons.tsx';
 
-export type Tab = 'focus' | 'settings';
+export type Tab = 'sessions' | 'settings';
 
 const ITEMS: Array<{ id: Tab; label: string; icon: ReactNode }> = [
-  { id: 'focus', label: '关注', icon: <IconFocus /> },
+  { id: 'sessions', label: '会话', icon: <IconFocus /> },
   { id: 'settings', label: '设置', icon: <IconSettings /> },
 ];
 
 export function Rail({
   tab,
+  attentionCount = 0,
   onNavigate,
 }: {
   tab: Tab;
+  attentionCount?: number;
   onNavigate: (tab: Tab) => void;
 }) {
   return (
@@ -26,7 +28,14 @@ export function Rail({
           aria-label={item.label}
           onClick={() => onNavigate(item.id)}
         >
-          <span className="rail-icon">{item.icon}</span>
+          <span className="rail-icon">
+            {item.icon}
+            {item.id === 'sessions' && attentionCount > 0 && (
+              <span className="nav-badge" aria-label={`${attentionCount} 个会话需要人工介入`}>
+                {attentionCount > 99 ? '99+' : attentionCount}
+              </span>
+            )}
+          </span>
           <span className="rail-label">{item.label}</span>
         </button>
       ))}
@@ -36,9 +45,11 @@ export function Rail({
 
 export function TabBar({
   tab,
+  attentionCount = 0,
   onNavigate,
 }: {
   tab: Tab;
+  attentionCount?: number;
   onNavigate: (tab: Tab) => void;
 }) {
   return (
@@ -52,7 +63,14 @@ export function TabBar({
           aria-label={item.label}
           onClick={() => onNavigate(item.id)}
         >
-          <span className="tab-icon">{item.icon}</span>
+          <span className="tab-icon">
+            {item.icon}
+            {item.id === 'sessions' && attentionCount > 0 && (
+              <span className="nav-badge" aria-label={`${attentionCount} 个会话需要人工介入`}>
+                {attentionCount > 99 ? '99+' : attentionCount}
+              </span>
+            )}
+          </span>
           <span className="tab-label">{item.label}</span>
         </button>
       ))}

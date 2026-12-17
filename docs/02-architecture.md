@@ -1,315 +1,225 @@
 # 02 · 系统架构设计
 
-> 版本：v0.3 · 2026-12-16  
-> 关联：[需求](01-requirements.md) · [DSH 适配](04-dsh-adapter.md) · [协议](05-protocol-api.md)
+> 版本：v0.5 · 2026-12-17  
+> 状态：与当前仓库实现对齐（DSH + Android + LAN）；BLE、mDNS、手机端 SQLite 与 iOS 构建为后续项  
+> 关联：[需求](01-requirements.md) · [UI 设计](03-ui-ux-design.md) · [DSH 适配](04-dsh-adapter.md) · [协议](05-protocol-api.md) · [三态专题](07-focus-and-visual-pairing.md)
 
-## 1. 架构目标与约束
+## 1. 目标与边界
 
-1. **不部署中继服务**：AgentBell 没有云端、没有账号系统、没有需要托管的服务端。电脑端和手机端直接通信。
-2. **两种直连模式**：同网络下走局域网（下称 LAN）；不同网络或局域网不可用时走蓝牙（BLE）。两种模式共用同一套应用层协议。
-3. **本轮结束来自权威事件**：DSH 持久化日志里的 `turn/end` 是唯一结束信号；连接器只读观察，不改写会话日志。
-4. **通知在本地完成**：手机收到 `turn.ended` 后，在本地判断是否提醒并触发系统本地通知。没有 APNs / FCM，也不存在推送服务器。
-5. **不谎报后台能力**：没有服务端推送后，手机锁屏期间能否提醒取决于链路是否仍被系统允许运行。蓝牙模式可借助系统蓝牙后台能力接近实时；LAN 进入后台默认断开，Android 用户显式开启后台守候时只保留进入后台前已建立的连接。产品文案、验收标准与限制说明必须一致。
-6. **状态可收敛**：电脑端保存事件日志与快照；手机重连后按游标补齐或重新拉取快照；重复事件不会重复通知。
-7. **省电优先于实时**：不做轮询、不常亮；扫描只在配对页发生；BLE 参数按空闲/活跃区分；LAN 连接只在 App 前台（或用户显式开启的后台守候）保持。
-8. **隐私靠本地化**：会话元数据只在电脑与手机之间传输；默认不传摘要；不经过任何第三方服务器。
+1. **无账号、无云端、无中继**：手机和电脑只在同一局域网直连；数据不经过任何第三方服务，不做远程推送。
+2. **三态首页**：手机只把会话收敛为「进行中 / 已完成 / 需要人工介入」三组，每行只有标题与一行状态说明；不做详情页、收件箱、活动流或摘要展示。
+3. **真实结束信号**：电脑端只把 DSH 持久化事件 `turn/end` 当作本轮结束依据；空闲、超时、断链、快照刷新和子代理事件都不推断完成。
+4. **手机本地通知**：收到 `turn.ended` 后由手机判断权限、前后台、结果开关、策略与新鲜度，并生成仅含「已完成 / 需要人工介入 + 会话标题」的本地通知。
+5. **省电与护屏**：纯黑 OLED 基线，事件驱动，无轮询与屏幕常亮；后台仅在用户显式开启 Android「后台守候（实验性）」时保留已建立的 LAN 连接。
+6. **绑定在电脑应用内完成**：DSH 会话窗口右上角「手机连接」弹窗显示二维码，手机扫码并确认；CLI 只保留为诊断与备用入口。
+7. **可扩展**：协议与 UI 不绑定 DSH 专有字段；后续 Qoder、Workbuddy、opencode、Claude Code、Codex 只新增适配器与各自的可视化入口。
+
+### 1.1 当前实现与规划
+
+| 能力 | v0.5 状态 |
+|---|---|
+| DSH 插件、`agentbell-linkd`、LAN TLS + WSS、快照/增量/ack | 已实现并经单测与真机 LAN 验证 |
+| 手机端三态会话板、设置、扫码/图片/粘贴配对、演示模式 | 已实现 |
+| 本地系统通知与两结果开关 | 已实现；锁屏送达取决于连接与系统限制 |
+| Android 后台守候（实验性前台服务） | 已实现，默认关闭；机型耗电与锁屏稳定性仍需实测 |
+| DSH 会话窗口「手机连接」二维码弹窗与解绑 | 已实现并随 bundle 分发 |
+| BLE / ABF / mDNS 自动发现 | 尚未实现；当前使用二维码里的 LAN 地址 + TLS 指纹 |
+| 手机端 SQLite / Keychain / Keystore | 尚未实现；当前偏好与连接快照保存在 localStorage |
+| iOS 构建、iOS 后台能力 | 规划中；尚无真机验证 |
+| 其他 Agent 适配器 | 规划中，先逐个验证真实结束语义 |
 
 ## 2. 总体架构
 
 ```mermaid
 flowchart LR
-    subgraph PC["电脑（DSH 主机）"]
-        DSH["DSH 会话日志<br/>(唯一事实来源)"]
-        PLUG["agentbell-dsh 插件<br/>事件投影 · 事件日志 · 配对鉴权 · 协议会话"]
-        DB[("本机 SQLite<br/>会话 · 结束记录 · 设备令牌哈希 · 游标")]
-        CLI["agentbell-dsh CLI<br/>pair / status / devices / doctor"]
-        LINKD["agentbell-linkd 本机链路助手<br/>mDNS · TLS/WSS 监听 · BLE GATT 外设"]
+    subgraph PC["电脑 · DSH Desktop 宿主"]
+        DSH["DSH 会话日志与事件总线<br/>唯一事实来源"]
+        PLUG["agentbell-dsh 插件<br/>观察事件 · 归约 · IPC 提交"]
+        UI["会话窗口「手机连接」弹窗<br/>/agentbell/api/*"]
+        LINKD["agentbell-linkd<br/>SQLite 事件日志 · 配对 · LAN TLS/WSS"]
         DSH --> PLUG
-        PLUG <--> DB
-        CLI <--> PLUG
-        PLUG <-- "本机 IPC<br/>(Unix socket / named pipe)" --> LINKD
+        PLUG <-- "本机 IPC（Unix socket）" --> LINKD
+        UI <--> LINKD
     end
 
-    subgraph PHONE["手机 App（Tauri 2）"]
-        UI["React / TS UI"]
-        CORE["Rust 核心<br/>LinkManager · 协议会话 · 本地存储<br/>通知资格判断 · 本地通知"]
-        PDB[("本机 SQLite<br/>快照 · 收件箱 · 偏好 · 游标")]
+    subgraph PHONE["手机 · Tauri 2"]
+        REACT["React UI<br/>三态会话板 · 设置 · 配对"]
+        SYNC["TS 同步核心<br/>SyncClient · 通知资格 · localStorage"]
+        RUST["Tauri Rust 壳<br/>证书指纹固定 WebSocket 客户端"]
         OS["系统本地通知"]
-        UI <--> CORE
-        CORE <--> PDB
-        CORE --> OS
+        REACT <--> SYNC
+        SYNC <--> RUST
+        SYNC --> OS
     end
 
-    LINKD == "模式 A：同一 Wi-Fi / 热点 / 有线局域网<br/>mDNS 发现 + TLS WebSocket（证书指纹绑定）" ==> CORE
-    LINKD == "模式 B：蓝牙 BLE 4.2+<br/>GATT 外设 ↔ 手机 BLE Central" ==> CORE
+    LINKD == "LAN：TLS 1.3 + 证书指纹固定 + WSS<br/>子协议 agentbell.v1" ==> RUST
 ```
 
-### 分层与信任边界
+### 2.1 分层职责
 
-| 区域 | 持有的数据 | 信任假设 |
+| 组件 | 位置 | 职责 |
 |---|---|---|
-| DSH 进程 | 完整会话、代码、工具参数 | 本机可信；插件只读观察 |
-| 连接器插件 | 会话投影、结束记录、设备令牌哈希、可选摘要 | 本机可信；只通过局域网或 BLE 向已配对手机发送元数据 |
-| `agentbell-linkd` | TLS 私钥、BLE 广播与连接 | 本机可信；不持久化业务数据，只转发帧；仅监听局域网接口与 BLE |
-| 手机 App | 快照、收件箱、偏好、设备令牌、游标 | 依赖系统锁屏与系统密钥库；本地 SQLite 不加密，沙箱隔离 |
-| 系统本地通知 | 通知标题与正文 | 由手机自身生成，与电脑端配对后确定显示模式；不经过第三方 |
+| DSH 插件 | `connectors/dsh/src/plugin.ts`、`bridge.ts`、`reducer.ts` | 订阅 `session/event`、`session/created`、`api-session/removed`；将 DSH 事件归约为统一投影操作；用 `sessionQuery` 兜底枚举并 hydrate 未闭合轮次；经本机 IPC（`ipcCall`）交给 linkd |
+| 可视化配对入口 | `connectors/dsh/src/pairing-ui.ts` + `packages/dsh-bundle` | 注册 host 路由 `/agentbell/api/overview`、`refresh`、`revoke` 与会话窗口按钮；展示二维码、倒计时、连接信息与设备列表 |
+| linkd | `services/linkd` | SQLite 事件日志与 `host_seq`；配对窗口、令牌哈希与设备吊销；自签证书、TLS WSS、快照/增量/ack、在线连接管理 |
+| 手机同步核心 | `apps/mobile/src/sync` | `SyncClient` 状态机（配对 → hello → 快照/增量 → ack）、断线重连、通知资格与本地通知、前台/后台切换、后台守候保持 |
+| Rust 传输 | `apps/mobile/src-tauri/src/lib.rs` | Tauri 命令 `lan_connect` / `lan_send` / `lan_close`；TLS 1.3 自签证书 SHA-256 指纹固定；通过 `lan-event` 事件回传状态与帧 |
+| 手机界面 | `apps/mobile/src/App.tsx`、`components`、`model.ts` | 三态分组与计数、设置、方向偏好、配对流程、演示模式；不展示详情、收件箱或活动流 |
+| 后台守候 | `apps/mobile/src-tauri/plugins/standby`、`src/sync/standby.ts` | Android `specialUse` 前台服务与低干扰常驻通知；保持进程与已建立 WSS，不发起新连接或重试 |
 
-本机 IPC 仅允许当前系统用户访问：Unix domain socket 权限 `0600` 或 Windows 命名管道带用户 SID 的 ACL。`agentbell-linkd` 随插件启动，DSH 退出后随之退出，不安装为系统服务。
+### 2.2 信任边界
 
-## 3. 组件职责
+- DSH 插件只读观察事件，不写 DSH 会话日志，不接收远程控制命令。
+- linkd 只通过本机用户域 IPC 与插件通信；IPC 不作为 LAN 协议的一部分暴露。
+- 手机在配对确认页核对电脑名、LAN 地址与证书指纹；之后每次 TLS 连接固定校验该指纹。
+- 手机不接收完整对话、推理、工具参数/输出、错误详情或完整工作目录。协议中的可选摘要不进入三态首页或通知；摘要关闭时电脑端会清理已有摘要。
 
-### 3.1 DSH 连接器（`agentbell-dsh`）
+## 3. 组件设计
 
-- **形式**：DSH 插件 bundle（TypeScript，运行在 DSH 的 Node 环境）+ 同一 npm 包内的配对 CLI。附带对应平台的 `agentbell-linkd` 可执行文件。
-- **事件观察**：监听 `session/event`，按 [04](04-dsh-adapter.md) 把 DSH 事件归约为会话投影和结束记录。
-- **权威事件日志**：在本机 SQLite 中保存当前会话投影、最近 7 天 / 最多 2,000 条按 `host_seq` 递增的变更、每台已配对手机的确认游标。手机离线期间的历史由这里补齐。
-- **协议会话**：处理 `hello`、游标校验、快照分块、增量推送、`ack`、`ping/pong`；帧格式见 [05](05-protocol-api.md)。
-- **配对与鉴权**：创建一次性配对记录（5 分钟、单次使用、最多 5 次尝试）；验证手机提交的配对 secret 或手动码交换结果；为每台手机签发 256 位随机设备令牌，仅保存加盐哈希。
-- **配置**：`shareSummary`（默认关闭）、`notifyOnAborted`（默认关闭）、`connectorName`、`includeDerivedSessions`、局域网监听开关与端口、BLE 开关。配对、设备列表与吊销通过 CLI 管理。
-- **限制**：不写 DSH 会话日志，不做远程控制，不发送用户输入、模型推理、工具参数、工具输出、代码和完整工作目录。
+### 3.1 DSH 插件与归约器
 
-### 3.2 本机链路助手（`agentbell-linkd`）
+- 事件入口：`session/event(session, event)`、`session/created(session)`、`api-session/removed(sessionId)`。
+- 启动枚举：优先 `ctx.sessions.list()`；为空时回退 `ctx.get('sessionQuery').listSessions()`（取前 100 条）。通过 `listEvents` 找最新 `turn/start` 边界，再用 `readEvent` 读取并合成 `turn/start` 注入 backlog，恢复进行中的轮次；已有结束记录不会重复生成。
+- 归约输出：`session.upsert`、`session.removed`、`turn.ended`、`policy.updated`。`turn/end` 时同一事务内先 `session.upsert` 后 `turn.ended`，`forked` 不生成结束记录。
+- 提交路径：有界异步队列 + 重试；IPC 失败由插件拉起或重启 linkd 后重提，linkd 按 `(session_id, kind, identity)` 去重。
+- 配置与限制：`shareSummary`、`notifyOnAborted`、`includeDerivedSessions` 等随 linkd 配置保存；摘要默认关闭且不进入通知正文。
 
-- **存在原因**：DSH 插件运行在 Node 中，而 BLE 外设角色需要平台原生 API；mDNS、TLS 监听、BLE GATT 外设集中在一个随插件启动的本地进程，避免把网络与蓝牙细节塞进插件。
-- **LAN 监听**：仅在局域网可达的网络接口上监听一个端口（默认 `47820`，可配置；被占用时由插件选择下一个可用端口并写入运行状态）。TLS 1.3，自签证书在首次启动时生成，有效期 10 年；证书的 SHA-256 指纹在配对二维码中展示。
-- **服务发现**：通过 mDNS / Bonjour 广播 `_agentbell._tcp.local`，TXT 包含 `host_id`、显示名、协议版本、端口；仅在配对窗口内附带 `pairing=1`。发现信息不可信，连接仍以证书指纹与设备令牌为准。
-- **BLE 外设**：按 [05 §4](05-protocol-api.md) 注册 GATT 服务；广播仅在可连接时进行；配对期间开启可发现；已配对设备重连使用白名单与设备令牌鉴权，不向未配对手机暴露会话数据。
-- **IPC**：向插件上报连接建立、收到的帧、断开与错误；把插件产生的帧发往对应手机。链路助手不解析业务载荷，不做通知判断。
-- **限制**：不监听公网地址；不做端口映射、UPnP 或 NAT 穿透；不安装后台服务；随插件生命周期退出。
+### 3.2 agentbell-linkd
 
-### 3.3 移动 App（Tauri 2）
+- **身份与日志**：首次启动生成 `host_id`、`epoch` 与自签证书；SQLite（WAL）保存事件日志、会话投影、轮次记录、策略、设备与游标。
+- **LAN 服务**：TLS + WSS 监听，路径 `/agentbell/v1`，要求子协议 `agentbell.v1`；未携带子协议或使用明文请求会被拒绝。
+- **配对**：`pair.create` 创建 5 分钟一次性配对窗口；手机 `pair.request` 换取设备令牌；令牌只存哈希。`consumePairing` 单次消费，过期/重复使用被拒绝；错误次数达到上限会锁定。
+- **同步**：`hello` 校验令牌与游标；游标有效则补发增量，游标缺失/过期/epoch 不符返回 `resync` 后走分块快照；事件带单调 `host_seq`，手机通过 `ack` 回报游标。
+- **设备管理**：`devices` 列出已配对设备（不含令牌）；`unpair` 吊销设备并关闭其在线连接；已吊销设备不再出现在配对弹窗列表。
+- **端口**：默认 `47820`，被占用时尝试后续可用端口并写入运行状态；轮询/发现由配对信息中的实际地址决定。
+- **当前限制**：仅 LAN，不实现 mDNS、BLE、外网穿透或系统服务安装；随 DSH 插件启停。
 
-- **UI 层**：React + TypeScript + Vite，负责列表、详情、收件箱、配对与设置；纯黑主题 token；只渲染本地状态与增量。
-- **核心层（Rust / Tauri）**：
-  - `LinkManager`：每台已配对电脑同时只使用一条活动链路；`auto` 模式优先 LAN，发现或连接失败后尝试 BLE；也可固定为单一模式。断开后按退避重连；仅在前台或平台允许的后台阶段运行（Android 需用户显式开启后台守候，iOS 由系统调度）；后台守候不发起新扫描、新连接或重连。
-  - `LanLink`：mDNS 发现按 `host_id` 匹配电脑；TLS 连接校验固定证书指纹；WebSocket 承载协议帧。
-  - `BleLink`：作为 BLE Central 扫描、连接、订阅通知与分块重组；同一时刻只有一个活动 BLE 连接。
-  - `ProtocolSession`：`hello`、游标、快照、增量、`ack`；与应用层去重键。
-  - `NotificationDecider`：用设备本地时间、静音/静音时段、`occurred_at` 新鲜度、结果类型与连接器策略计算是否提醒。
-  - `LocalNotifier`：请求通知权限、发系统本地通知、处理点击路由；不使用远程推送令牌。
-  - `OrientationController`：读取本地 `screen_orientation` 偏好镜像（`system` / `portrait` / `landscape`），在首帧前按平台应用允许的方向掩码；监听实际内容窗口尺寸与安全区，通知 UI 选择 compact / short / split 布局档位。它不持有连接，不因方向变化触发重连、同步或配对。
-- **本地缓存**：SQLite 保存每台电脑的最近快照、7 天内结束记录（每台电脑最多 200 条）、最近 200 个 `notification_id`、会话静音、设备偏好（含屏幕方向、后台守候开关）、每台电脑的 `host_seq` 游标。设备令牌只存 iOS Keychain / Android Keystore；`screen_orientation` 另在 Android SharedPreferences / iOS UserDefaults 保留原生镜像，供启动首帧使用，SQLite 仍是应用偏好主存储。
-- **前台生命周期**：进入前台 → 读缓存立即渲染 → 启动 `LinkManager`（LAN 优先/按配置）→ `hello` + 补齐 → 增量实时更新。进入后台 → 默认关闭 LAN 连接、停止计时器与动画；若用户开启 Android 后台守候，则保留进入后台前已建立的 LAN WSS 连接与心跳，但不发起 mDNS/BLE 扫描、新连接或重连；BLE 的保持另由平台能力决定。
-- **后台守候**：
-  - **共同前提**：后台守候默认关闭；只保留进入后台时已建立的活动链路，链路断开后转为离线并在回到前台后补齐；后台不发起新扫描、新连接或重连；用户退出应用或划掉任务后停止，不能承诺送达。
-  - **Android（P0 可选项，实验性）**：默认关闭的 `specialUse` 前台服务 + 低干扰常驻通知（`IMPORTANCE_LOW`，无声音、无振动）。当前 LAN 实现保持进程与 WebView，使已建立的 LAN WSS 继续接收增量，并在本机按通知规则发出系统通知；常驻通知说明连接保持用途，用户可随时关闭；系统仍可能在极端省电模式下限制后台，耗电会增加。
-  - **iOS**：开启 `bluetooth-central` 后台模式，由系统调度唤醒（后续 BLE 链路）；LAN 进入后台即断开、不接收实时通知，不提供等价常驻开关。
-- **布局与旋转**：UI 按窗口尺寸而非设备方向选择布局：宽 ≥ 720 且高 ≥ 320 时用 Rail + 会话/收件箱主从双栏，否则按 03 §3.2 使用 Rail + 单栏或底部 Tab + 单栏。旋转、改方向偏好与窗口跨档位只触发重排，保留路由、筛选、输入与滚动；不重建 WebView、不重置连接或同步状态。
-- **范围限制**：无远程操作、无轮询、无屏幕常亮、无值守模式；除 Android 用户显式开启的后台守候前台服务外，无常驻后台服务。
+### 3.3 DSH 内可视化绑定
 
-### 3.4 系统本地通知
+- Host 入口 `registerPairingUi` 在 `ctx.webServer` 注册同源路由：
+  - `GET /agentbell/api/overview`：主机名/ID、当前配对窗口公开信息与二维码 data URL、已绑定设备列表。
+  - `POST /agentbell/api/refresh`：作废旧窗口并创建新的 5 分钟配对窗口。
+  - `POST /agentbell/api/revoke`：`{ device_id }` 吊销设备并断开其在线连接。
+- 响应不返回独立的 secret 字段或设备令牌；二维码载荷本身含一次性配对 secret，只在本机弹窗中生成和显示，不写日志。响应设置 `cache-control: no-store`、`x-content-type-options: nosniff`；POST 仅接受 4 KiB 内的 JSON。
+- 当前接口由 DSH 本机 Web 服务承载，尚未单独校验 `Origin` / `Sec-Fetch-Site` 或自定义请求头；跨站读取还依赖浏览器同源策略与 JSON 预检，后续加固。
+- 客户端模块通过 DSH slot `conversation.session.header.utilities` 注册「手机连接」按钮，点击打开弹窗；二维码过期、linkd 未就绪、刷新与二次确认解绑均给出可操作提示。
+- 弹窗需要 DSH 重新加载本地 bundle 后生效；手机一旦配对，后续同步不依赖弹窗保持打开。
 
-- 由手机端直接调度（Android `NotificationManager` / iOS `UNUserNotificationCenter`），不是远程推送。
-- 通知内容由手机按本地偏好生成，使用固定模板；同一会话使用 thread-id / group 分组显示，各轮独立且同轮幂等。
-- 通知是**提示**不是状态真相：点击后进入以本地数据库为准的详情页，并触发一次补齐。
+### 3.4 手机端
+
+- **界面**：两项导航（会话 / 设置）。compact 用底部两项 Tab；short/split 用左侧 Rail。会话页仅页头、三组会话、空状态与演示操作；设置页只有提醒、显示→屏幕方向、连接/解除配对、演示重置/退出与关于。
+- **同步核心**：`useSync` 创建进程级 `SyncClient`，读写 `agentbell.syncMode`、`agentbell.account` 与偏好；配对成功后保存账号快照。前台时连接，退到后台默认断开；Android 开启后台守候且用户允许时，保持已建立连接但不新开连接或重试。
+- **Rust 传输**：WebSocket 客户端使用 rustls，仅信任邀请中携带的 SHA-256 证书指纹，并在握手时声明 `Sec-WebSocket-Protocol: agentbell.v1`；帧经 Tauri 事件桥接给 TS。
+- **存储现状**：偏好、方向、账号快照与通知去重记录均在 localStorage；尚未接入 SQLite 或系统安全存储，这是 M2 后续项。
+- **方向与布局**：方向偏好 `system` / `portrait` / `landscape` 持久化并调用 `set_screen_orientation`；布局档位只由窗口尺寸决定，旋转只重排，不重连、不重同步、不重载 WebView。
+
+### 3.5 通知与后台守候
+
+- `useSync` 收到 `turn.ended` 后调用 `evaluateNotification`：权限、前台状态、结果开关（`completed` / `attention`）、`notify_on_aborted` 策略、120 秒新鲜度、时钟校正与 `event_id` 去重全部通过才显示本地通知。
+- 通知标题只有「已完成」或「需要人工介入」，正文为会话标题；`cancelled` 不通知；前台只更新三态列表。
+- Android 设置内「后台守候（实验性）」默认关闭。开启前请求通知权限；开启后启动前台服务并显示低干扰常驻通知，维持进入后台前已建立的 LAN WSS 与心跳；关闭开关、退出应用或任务被划掉时停止。
+- 后台守候断链后不自动重连；回到前台再恢复连接与补齐，错过的旧结束不会补发系统通知。
 
 ## 4. 关键流程
 
-### 4.1 配对流程（LAN 扫码为例）
-
-```mermaid
-sequenceDiagram
-    participant C as 电脑 CLI
-    participant L as linkd
-    participant P as 手机 App
-    C->>L: 开启配对窗口（5 分钟）
-    C->>C: 生成 pairing_id、claim_secret、8 位手动码
-    L->>L: mDNS 广播 pairing=1
-    C-->>P: 终端展示二维码（LAN 地址、证书指纹、pairing_id、claim_secret）
-    P->>P: 解析二维码，展示电脑名 / 地址 / 指纹 / 只读权限
-    P->>L: TLS 连接并校验证书指纹；发送 pair.request
-    L->>C: 转发配对请求
-    C->>C: 校验 secret、TTL、尝试次数
-    C-->>P: pair.ok + 设备令牌；关闭配对窗口
-    P->>P: 令牌写入 Keychain / Keystore
-    P->>C: hello（携带设备令牌与游标）
-    C-->>P: hello.ok → 领补或快照
-```
-
-规则：
-
-- 二维码只包含一次性 `claim_secret`，不包含长期设备令牌；5 分钟过期、单次使用。
-- 手机确认页展示电脑名、链路模式、LAN 地址 + 证书指纹（或蓝牙发现方式）与只读权限；确认后才提交配对。
-- 手动码路径：手机先在同网络或 BLE 上发现处于配对窗口的电脑，再输入 `XXXX-XXXX`。手动码只有 40 bit 熵，必须通过 PAKE（如 SPAKE2）或等价的密码学握手建立可信通道，并限制尝试次数；不得把明文码直接当认证凭据发送。
-- BLE 配对：手机作为 Central 连接处于配对窗口的外设，写入配对请求；链路层使用 LE Secure Connections，应用层再以配对 secret 或手动码证明持有。配对成功后记录该电脑的 `host_id` 与令牌。
-- 同一台电脑可配对多台手机；每台手机获得独立令牌，吊销互不影响。
-
-### 4.2 一轮结束 → 通知
+### 4.1 DSH 事件到手机三态
 
 ```mermaid
 sequenceDiagram
     participant D as DSH
-    participant C as 连接器插件
-    participant P as 手机 App
-    participant O as 系统本地通知
-    D->>C: session/event {type:"turn/end", seq, time, data}
-    C->>C: 生成 TurnRecord + 追加 host_seq 事件（同事务）
-    C->>P: 经由 LAN 或 BLE 发送 session.upsert、turn.ended
-    P->>P: 按 host_seq 应用；event_id 去重；写入缓存与收件箱
-    P->>P: 本地判断：新鲜度 / 结果类型 / 静音 / 静音时段 / 前台
-    alt 前台
-        P->>P: App 内横幅 + 行更新
-    else 后台且链路仍存活（Android 前台守候或 BLE 系统后台）
-        P->>O: 调度本地通知（固定 notification_id）
-    else 后台且链路已断开
-        P->>P: 不通知；下次连接按游标补齐，超过 120 秒只入收件箱
+    participant P as DSH 插件
+    participant L as linkd
+    participant M as 手机 SyncClient
+    participant N as 系统通知
+
+    D->>P: session/event turn/end
+    P->>P: 归约：生成 session.upsert + turn.ended
+    P->>L: IPC ingest（事务写入 host_seq）
+    L-->>M: WSS session.upsert / turn.ended
+    M->>M: 推进游标、更新快照、按 event_id 去重
+    alt 满足通知资格
+        M->>N: 本地通知（已完成 / 需要人工介入 + 会话标题）
+    else 否
+        M->>M: 只更新三态列表
     end
+    M->>L: ack(cursor)
 ```
 
-成功要点：
+### 4.2 手机连接与配对（主路径）
 
-1. 结束记录与 `host_seq` 事件在插件本地存储的同一事务内写入；唯一键 `(host_id, session_id, turn)` 幂等。`forked` 不生成记录。
-2. 手机按 `event_id` 去重并记录最近 200 个 `notification_id`；重连重放不会重复提醒。
-3. 新鲜度由**手机**判断：`now - occurred_at > 120s` 的补发事件写入收件箱但不提醒。电脑端不因手机离线而补发通知。
-4. 通知资格由**手机**判断：结果类型、连接器 `notify_on_aborted` 策略（随 `hello.ok` 下发）、会话静音、全局开关、静音时段。偏好不下发到电脑端。
-5. 同一会话连续多轮各自产生记录；系统通知按会话分组显示（iOS threadIdentifier / Android group），各轮独立、不互相覆盖。
+1. 用户在 DSH 会话窗口右上角打开「手机连接」。
+2. 插件向 linkd 请求或复用未过期配对窗口，弹窗生成二维码。
+3. 手机点「连接电脑」→ 扫码（或拍照/选图；粘贴链接折叠为备选）。
+4. 手机解析邀请，展示电脑名、LAN 地址与证书指纹；用户确认后手机建立 TLS + WSS 连接并发送 `pair.request`。
+5. linkd 验证配对窗口与 secret，签发设备令牌；手机发送 `hello`，之后按游标补差或拉取快照。
+6. 配对成功后直接进入手机三态首页；失败显示可读错误并可重试。
 
 ### 4.3 重连与收敛
 
-- **手机重连**：读取本地 `host_seq` 与 `epoch` → `hello {cursor}` → 电脑端校验游标是否仍在事件窗口内。
-  - 游标有效：直接补发 `seq > cursor` 的增量，再进入实时推送。
-  - 游标过旧、缺失、epoch 不一致：电脑端返回 `resync`；手机发送 `snapshot.get`，电脑端分块发送快照（当前会话 + 最近结束记录），手机原子替换会话、合并结束记录后，以快照的 `head_seq` 为新游标。
-- **电脑端重启**：投影与事件日志持久化；`host_id`、`epoch`、`host_seq` 延续，不回退。本地数据丢失时生成新 `epoch`，手机重同步后清空该电脑的会话投影（保留读到偏好中的本地会话静音以外，其他偏好不受影响）。
-- **手机长时间离线**：电脑端事件日志保留 7 天 / 2,000 条；超出后手机必须走快照。错过且超过 120 秒的结束只进入收件箱。
-- **电脑离线 / 休眠**：手机保留最后已知状态并显示离线提示；不推断结束，不发出提醒。
-- **链路切换**：LAN 断开后，`auto` 模式尝试 BLE；切换过程中可能出现短暂重复，手机以 `event_id` 去重。若 BLE 只有较低吞吐，快照可能分多片传输，手机在完整收到快照前继续显示缓存。
+- 手机重连携带保存的 `cursor` 与 `epoch`：有效则只补 `seq > cursor` 的增量；无效由电脑端返回 `resync`，手机随后拉取分块快照，原子替换投影并以 `head_seq` 更新游标。
+- 出现 `host_seq` 跳号、快照校验失败或协议错误时丢弃不完整快照并按退避重连。
+- 断链/电脑休眠/DSH 退出/快照刷新都不改变“最后已知状态”为“完成”，也不会为过旧事件补发通知。
 
-## 5. 数据所有权与一致性
+### 4.4 解除绑定
 
-| 数据 | 权威来源 | 电脑端角色 | 手机角色 | 保留 |
-|---|---|---|---|---|
-| 会话是否在运行、轮次结果 | DSH 会话日志 | 计算投影并保存事件日志 | 本地缓存快照 | 投影：活动期 + 空闲 7 天 |
-| 结束记录 | 连接器从 `turn/end` 生成 | 不可变保存，供补齐与快照 | 收件箱缓存 | 电脑 7 天 / 2,000 条事件；手机 7 天 / 每台电脑 200 条 |
-| 是否已读、会话静音、通知偏好、静音时段 | 手机本地 | 不保存 | 权威 | 本地随数据清理 |
-| 是否分享摘要 | 连接器配置 | 权威 | 只读展示 | 关闭时电脑端立即清除已存摘要 |
-| `host_seq` / `epoch` | 电脑端生成 | 权威 | 保存最后应用的游标 | 随电脑端数据存在 |
-| 每台手机的确认游标 | 手机 `ack` | 辅助记录，用于清理与统计 | 不参与 | 随设备令牌存在 |
-| 设备令牌 | 配对时生成 | 只存加盐哈希 | Keychain / Keystore 存明文 | 吊销即失效 |
+- 在 DSH 弹窗中二次确认解除：linkd 吊销设备并关闭在线连接；手机收到 `TOKEN_REVOKED` 后清除本地账号并回到未配对状态。
+- 在手机设置中点「解除配对」：手机调用链接层 unpair 并清除本地账号；电脑端设备记录按 linkd 语义处理。
 
-**一致性目标**：最终一致。手机看到的运行状态可能比电脑晚一个链路延迟（LAN 毫秒级，BLE 数百毫秒到数秒），但不会因乱序、重连或链路切换出现前进后回退的假完成；结束提醒以不可变 `TurnRecord` 与手机本地判断为准。
+## 5. 一致性与数据所有权
 
-### 排序与去重
+| 数据 | 权威来源 | 说明 |
+|---|---|---|
+| 会话是否存在/运行状态/轮次结果 | DSH 会话日志 | 插件观察并归约，linkd 落库并分配 `host_seq` |
+| 事件日志 / `host_seq` / `epoch` | linkd SQLite | 7 天 / 2,000 条；游标过旧走快照 |
+| 结束记录 | linkd 由 `turn/end` 生成 | `event_id` 唯一；`forked` 不生成 |
+| 三态列表 | 手机根据投影与最近结果计算 | `running` / `waiting_input`或`error`或非 completed 最近轮 / 其余已完成 |
+| 通知开关、方向偏好、后台守候开关、去重记录 | 手机本地 | 当前保存于 localStorage |
+| 设备令牌 | 手机持有；电脑只存哈希 | 吊销后失效 |
 
-- 电脑端为每条变更分配持久化单调递增的 `host_seq`；一个变更一条增量。手机仅在 `seq == cursor + 1` 时应用；收到 `seq ≤ cursor` 忽略；出现跳号立即触发 `resync`。
-- 手机确认 `ack {seq}` 表示已持久化应用；电脑端据此更新该设备的确认游标，但不删除事件日志（日志按时间/条数统一清理）。
-- 轮次业务去重键：`(host_id, session_id, turn)`。
-- `notification_id = event_id = sha256("agb:v1:" + host_id + ":" + session_id + ":" + turn)` 前 32 个十六进制字符；两端都以此为准。
-- 进度事件（活动文本、步骤、工具计数）按会话限流，最多 1 条/秒；`turn.ended` 不节流不合并。
+- 结束记录与对应 `host_seq` 同事务；重复/乱序/重放通过 `event_id`、轮次键与游标保证不重复提醒、不重复状态。
+- 同一会话多轮独立记录；手机已完成分组最多展示最近 5 个，但顶部计数统计全部会话。
 
 ## 6. 技术选型
 
-| 层 | 选择 | 理由 | 明确不选 |
-|---|---|---|---|
-| 移动端框架 | Tauri 2 + React + TypeScript + Vite | 一套 UI 覆盖 Android / iOS；Rust 侧处理链路、本地存储与原生桥接 | React Native / Flutter（与既定目标不符） |
-| 本地数据 | SQLite（两端） | 快速首屏、离线可读、事务与幂等 | 仅 JSON 文件 |
-| 连接器 | DSH 插件 bundle（TypeScript）+ 本机 SQLite | 直接观察 DSH 权威事件 | 轮询 DSH 状态接口 |
-| 链路助手 | Rust 可执行文件 `agentbell-linkd` | 需要原生 BLE 外设、mDNS、TLS 监听；随插件启动，跨平台单文件 | 在 Node 中实现 BLE 外设；独立的公网服务 |
-| LAN 传输 | TLS 1.3 + WebSocket（`rustls` / `tokio`） | 双向、有序、成熟；帧可复用 JSON | 明文 HTTP、依赖云端的隧道 |
-| 服务发现 | mDNS / Bonjour `_agentbell._tcp` | 无需用户记忆 IP；IP 变化可自动跟随 | 扫描整个网段、广播发现 |
-| BLE | BLE 4.2+ GATT 外设（电脑）/ Central（手机） | 系统级低功耗链路；可在手机挂起时由系统蓝牙唤醒（受平台限制） | Classic SPP（iOS 不支持） |
-| 通知 | 系统本地通知 | 无服务端依赖；隐私最好 | APNs / FCM 远程推送、自建推送服务器 |
-| 发现失败兜底 | 二维码内含 `IP:端口`，手动输入地址 | mDNS 在部分企业网络/访客 Wi-Fi 被禁用 | 依赖固定主机名 |
-
-### 为什么不再需要中继
-
-- 通知不再由云端发起：手机保持（或被系统唤醒的）直连收到结束事件后，本地调度通知。
-- 局域网与 BLE 覆盖了「同一个 Wi-Fi / 热点」和「没有共同网络时靠近电脑」两类场景；只有跨网络且不在附近时才无法触达，这被定义为产品限制而不是缺口。
-- 数据面只在用户自己的设备之间，省掉服务器部署、证书、账号、数据库与月度成本。
-
-### 为什么 BLE 需要本机助手
-
-Node 没有稳定的跨平台 BLE 外设 API；macOS CoreBluetooth、Linux BlueZ、Windows WinRT 的外设能力都需要原生代码。`agentbell-linkd` 是与插件同包分发的本地进程，不是需要部署的服务器：不安装服务、不对外开放端口（BLE 除外）、不持久化业务数据。
-
-### 为什么通知资格放在手机
-
-没有中继后，电脑端不知道手机当前的静音、静音时段与前台状态，也不应为了通知而保存更多偏好。手机是唯一同时掌握「当前连接状态 + 通知权限 + 用户偏好 + 事件新鲜度」的一方，因此由手机做最终判断，电脑端只负责事实（会话与结束记录）和自身策略（`notify_on_aborted`、是否分享摘要）。
-
-### 为什么首版仅深色
-
-OLED 屏幕纯黑像素不发光；大块白色或浅色背景在常亮场景是主要耗电与老化来源。为了体验一致，即使系统处于浅色模式也使用纯黑主题；对比度由 token 保证。LCD 设备同样可正常使用。
-
-## 7. 部署形态
-
-AgentBell 没有需要部署的服务端。使用步骤：
-
-1. 在电脑的 DSH 安装连接器包（含插件、CLI 与对应平台 `agentbell-linkd`）。
-2. 运行 `agentbell-dsh pair`：首次运行生成 `host_id`、TLS 证书与 BLE 身份；终端显示二维码与 8 位手动码；插件启动局域网监听与（如可用）BLE 广播。
-3. 手机安装 AgentBell，扫码或手动选择电脑并输入配对码；确认页核对电脑名、链路与指纹。
-4. 配对成功后，手机在 `auto` 模式下发现同网络就连接 LAN，否则尝试 BLE。
-
-运行要求与限制：
-
-- 电脑需要与手机处于同一局域网（Wi-Fi / 热点 / 有线同网段），或电脑具备可用的 BLE 外设能力。系统休眠、DSH 退出、插件禁用、蓝牙关闭或飞出局域网范围时都不会有实时通知。
-- 电脑防火墙需要允许 `agentbell-linkd` 在**专用/本地网络**入站（仅 TCP 监听端口）；不会在公用网络自动开放。
-- macOS 12+、Linux（BlueZ 5.55+）的 BLE 外设能力在 M1 验证后锁定。Windows 10 2004+ 的 LAN 模式可用；BLE 外设能力依赖 WinRT GATT Server 且受后台限制，先标记为待验证，不满足时 Windows 只提供 LAN 模式并在界面标注。
-- 不提供 `deploy/` 目录、Docker Compose 或数据库服务；仓库不复含任何服务端部署物。
-
-### 配置与密钥
-
-| 密钥 | 位置 | 轮换 |
+| 领域 | 选择 | 说明 |
 |---|---|---|
-| 设备令牌（每手机） | 手机 Keychain / Keystore；电脑 SQLite 存加盐哈希 | 重新配对或 `unpair`；解绑即失效 |
-| 配对 secret / 手动码 | CLI 内存与电脑端一次性配对记录（只存哈希） | 5 分钟过期、单次使用、最多 5 次尝试 |
-| TLS 私钥 | 电脑本机密钥文件（权限 `0600`）或系统凭据存储 | 重新生成证书后需重新配对手机（指纹变化） |
-| BLE 身份 | 电脑端首启生成，随主机数据保存 | 重置主机数据后重新配对 |
-| 摘要分享 | 连接器配置，默认关闭 | 关闭立即清除电脑端已存摘要与后续载荷字段 |
+| 手机端 | Tauri 2 + React 18 + TypeScript + Vite | 一套 UI 覆盖 Android/iOS；Rust 壳负责原生传输与插件 |
+| 电脑端插件 | TypeScript（运行于 DSH 的 Node 环境）+ bundle | Host 路由与客户端模块同包分发 |
+| linkd | TypeScript + Node（实验性 `node:sqlite`） | SQLite 事件日志、WSS/TLS 服务；后续可评估独立二进制 |
+| LAN 传输 | TLS 1.3 自签证书 + 证书指纹固定 + WSS | Rust `rustls` + `tokio-tungstenite`；子协议 `agentbell.v1` |
+| 通知 | 系统本地通知（Tauri notification 插件 / Web Notification 预览） | 无 APNs/FCM、无推送服务器 |
+| 相机扫码 | `getUserMedia` + `jsQR`；图片识别降级 | 相机权限按需请求，拒绝时仍可粘贴链接 |
+| 后台保持 | Android `specialUse` 前台服务插件（默认关） | 仅用户显式开启时运行；iOS 后续规划 |
 
-## 8. 安全与隐私
+## 7. 安全与隐私
 
-### 8.1 安全措施
+- **传输**：LAN 仅接受携带 `agentbell.v1` 子协议的 WSS；TLS 客户端逐字节校验证书 SHA-256 指纹，不匹配即断开，无“继续”入口。
+- **配对**：二维码载荷一次性、5 分钟过期，载荷内 secret 是配对凭证；电脑端只存哈希并校验；弹窗接口不额外返回 secret 字段或设备令牌，响应 `no-store`；手机确认页展示电脑名、地址与指纹。
+- **接口边界**：配对弹窗 API 依赖 DSH 本机 Web 服务与同源页面，POST 体限 4 KiB；尚未实现显式 Origin/Sec-Fetch-Site 校验或自定义请求头，已列为后续加固项。
+- **令牌**：设备令牌仅在配对成功后返回手机；linkd 保存哈希；吊销立即拒绝旧连接。当前手机端存 localStorage 属于已知限制，后续迁移系统安全存储。
+- **输入与展示**：会话标题按纯文本展示并截断；错误信息仅给可读分类，不显示堆栈、路径或令牌；通知正文只有结果与标题。
+- **日志**：插件日志仅记录主机短 ID、数量、错误分类等诊断信息；不记录令牌、配对 secret、会话正文或摘要。
+- **网络边界**：除配对弹窗的同源本机路由与 WSS 局域网端口、以及 Tauri 本地资源外，不主动访问公网；无遥测。
 
-- **LAN 传输**：TLS 1.3，自签证书；配对时手机固定证书 SHA-256 指纹，之后每次连接都校验；不提供明文回退。默认只监听局域网接口，不监听公网地址。
-- **BLE 传输**：LE Secure Connections；应用层 `hello` 携带设备令牌，后续帧以会话密钥做 HMAC-SHA256 认证（密钥由令牌与双方 nonce 经 HKDF 派生），防止链路层之外的伪造。设备令牌不写入广播或 GATT 特征值明文缓存。
-- **配对**：secret 为 256 bit 一次性值；手动码 40 bit，经 PAKE 交换信任，并限制为每个配对记录最多 5 次尝试、5 分钟 TTL；错误尝试计数落盘，防止重启绕过。
-- **鉴权**：每台手机独立设备令牌；电脑端只存带盐哈希并用常量时间比较；`hello` 失败达到阈值时暂时拒绝该链路来源，不泄露主机是否存在。
-- **授权**：已配对设备只能读取本机会话的只读投影；不能写偏好到电脑、不能解绑其他设备、不能触发任何操作。
-- **输入**：标题、摘要、工具名按 UTF-8 Unicode 字符截断；控制字符移除；JSON 结构校验；单帧 ≤ 64 KB；超过限制断开该连接。
-- **防重放**：`host_seq` 单调整数与 `event_id` 去重；BLE 帧带帧序号与 HMAC；LAN 的 WSS 由 TLS 保护。重复帧幂等丢弃。
-- **限流**：配对请求、错误令牌、快照请求、BLE 写入均独立限流；进度事件按会话 ≤ 1 条/秒。
-- **日志**：两端日志不记录令牌、配对 secret、通知正文、会话标题与摘要；仅记录主机短 ID、链路模式、状态码与耗时。
-- **本地通知即提示**：通知内容来自手机本地数据库；点击后以数据库为准打开页面并触发补齐。
+## 8. 可靠性、性能与功耗预算
 
-### 8.2 威胁与缓解
+- **事件日志**：7 天或 2,000 条上限；快照会话 ≤100、结束记录 ≤200；手机重连补差或快照恢复。
+- **界面性能**：首页只渲染三组会话；已完成最多 5 条；无虚拟列表与详情页，状态更新由数据驱动。
+- **功耗**：无轮询接口；未连接时按退避重连；进入后台默认停止连接与重试；Android 后台守候仅维持既有连接与心跳，不扫描、不新建连接。仅进行中的状态点可有低频呼吸，系统减少动效时关闭。
+- **本地时间**：应用仅在前台每分钟重算一次“已运行 N 分钟”的展示；其余状态只在数据变化时更新。
 
-| 威胁 | 影响 | 首版缓解 |
-|---|---|---|
-| 手机丢失且已解锁 | 本地会话元数据可见 | 依赖系统锁屏；电脑端 `agentbell-dsh unpair <device_id>` 立即停止该设备后续连接；不提供远程抹除 |
-| 局域网内恶意设备伪装电脑 | 手机连到假主机 | 证书指纹固定；配对二维码同时给出指纹；指纹不匹配不连接；mDNS 仅用于发现 |
-| 配对码被暴力猜测 | 他人手机被绑定 | secret 256 bit；手动码 PAKE + 5 分钟 TTL + 5 次尝试上限 + 限流；二维码不显示长期令牌 |
-| 电脑被未配对手机连接 | 会话元数据泄露 | `hello` 必须提供有效设备令牌；未认证连接不接收任何业务帧；BLE 不向未配对连接推送数据 |
-| BLE 链路被嗅探 / 中间人 | 元数据泄露或伪造 | LE Secure Connections + 应用层 HMAC；配对窗口之外不做可发现广播；未通过鉴权不发送业务帧 |
-| 电脑 IP 变化或公共 Wi-Fi 重连 | 连接失败或错误主机 | 按 `host_id` + 证书指纹匹配；新地址须通过 mDNS 或手动输入，证书不符即拒绝 |
-| 恶意 DSH 事件内容 | 手机显示误导性标题 | 纯文本化、控制字符移除、长度截断；不渲染 HTML；结果文案固定 |
-| 手机本地数据库被备份提取 | 历史元数据泄露 | 依赖系统备份与锁屏策略；设备令牌独立存系统安全存储；摘要默认关闭 |
+## 9. 部署与限制
 
-### 8.3 隐私边界
+- 电脑端：DSH Desktop 加载本地 bundle（或安装插件包），插件自动启动 linkd；数据目录默认 `~/.agentbell`，可用 `AGENTBELL_HOME` 覆盖。
+- 手机端：Android 安装 debug APK 用于验收；iOS 需 Xcode 工程与签名，当前未构建。
+- 使用条件：手机与电脑处于同一局域网；电脑防火墙允许 linkd 端口入站；DSH 插件与 linkd 运行中。
+- 不承诺：电脑休眠、DSH 退出、linkd 停止、手机被系统杀死或系统限制后台时不会收到实时通知；重新打开 App 后按同步结果更新状态，不补发旧通知。
+- 运行限制：无中继、无公网访问、无远程操作、无多电脑并行 UI、无 BLE、无手机端 SQLite；多电脑与 BLE 留待后续评审。
 
-- 数据只在用户自己的电脑与手机之间，通过局域网或 BLE 传输；没有 AgentBell 服务端、没有账号、没有遥测上传。
-- 电脑端保存：会话投影、结束记录、事件日志、设备令牌哈希、确认游标；默认不保存摘要，开启 `shareSummary` 后才生成并保存最多 160 字符。
-- 手机端保存：最近快照、7 天内结束记录、偏好、游标、设备令牌；不保存完整对话、推理、工具参数与输出。
-- 电脑端的 DSH 日志仍是完整数据源，AgentBell 不扩大其可访问范围，也不对 DSH 日志做额外复制。
+## 10. 演进路线
 
-## 9. 可靠性与性能
-
-- **电脑端事件日志**：保留 7 天或 2,000 条 `host_seq` 变更，先到为准；清理时保留每台手机确认游标之前的最小窗口。事件不足时手机走快照，不产生错误状态。
-- **手机本地**：每台电脑最多 200 条结束记录、7 天；超过时删除最旧记录；最近 200 个 `notification_id` 用于去重。
-- **快速恢复**：手机端 SQLite 保存 `epoch`、`host_seq`；重连优先补齐而非全量快照。BLE 快照按帧分块，典型会话快照（≤ 50 条）在数秒内完成。
-- **链路性能预算**：LAN 增量端到端 p95 < 300ms（同一 Wi-Fi，不含手机渲染）；BLE 典型增量（≤ 512B）p95 < 2s，取决于连接间隔与手机系统调度；`turn.ended` 优先于进度更新发送。
-- **BLE 吞吐**：单帧业务载荷 ≤ 16 KB，按协商 MTU - 3 分片，顺序写入 / 通知；默认每片 200 字节、连接间隔 30–50ms（活跃）或 200–500ms（空闲）。不通过 BLE 传输图片或日志。
-- **功耗**：前台且无状态变化时不发送应用帧，只保留 30 秒心跳（BLE 心跳可放宽到 60 秒）；快照完成即停止。手机进入后台默认立即停止扫描、计时器与 LAN 连接；Android 后台守候开启时仅保留已建立连接的 30 秒协议心跳与事件驱动帧，不发起新扫描或重连。
-- **降级**：mDNS 不可用时用户通过二维码内地址直连；BLE 外设不可用时只保留 LAN；两者都不通时手机显示离线与最后同步时间，不排队虚假通知。
-
-## 10. 可观测性与诊断（仅本机）
-
-- 电脑端：`agentbell-dsh status` 显示 `host_id` 短哈希、局域网地址与端口、mDNS 广播状态、BLE 广播状态、已连接设备数、事件日志条数与最后事件时间。`doctor` 检查 DSH 版本、TLS 证书、防火墙、mDNS、蓝牙外设能力与权限。
-- 手机端诊断页：活动链路（LAN `IP:端口` / BLE 信号与 MTU）、最近握手时间、最近快照时间、最后事件时间、游标、各链路最近错误分类、通知权限、后台守候状态、版本。复制内容不含令牌。
-- 错误分类：`DISCOVERY_FAILED`、`TLS_FINGERPRINT_MISMATCH`、`TOKEN_REVOKED`、`CURSOR_TOO_OLD`、`BLE_UNAVAILABLE`、`BLE_DISCONNECTED`、`RATE_LIMITED`、`PROTOCOL_MISMATCH`。
-- 无远程遥测；诊断数据只在本机。
-
-## 11. 演进路线
-
-1. **适配器 SDK**：把「事件观察 → 通用投影 → 事件日志」抽成接口；每种 Agent 只写自己的事件适配器，链路、配对、快照与手机端不变。
-2. **多手机与设备管理**：电脑端管理多台已配对手机、独立令牌、逐设备游标；手机端多电脑切换已在 P0 支持。
-3. **后台守候优化**：在 P0 实验性前台服务（Android 保持 LAN WSS / 后续 BLE）的基础上改进机型适配与耗电；实测并记录 iOS BLE 后台唤醒率与限制，不承诺固定唤醒时延。
-4. **LAN 发现增强**：手动地址、IPv6 link-local、访客网络隔离提示；不引入公网穿透。
-5. **可选加密备份（另行设计）**：当前不做云同步、不做远程访问；不提供常亮值守模式。
+1. **手机持久化与安全存储**：将账号快照、偏好与通知去重迁移到 SQLite，令牌迁移到 Keystore/Keychain。
+2. **通知点击与多电脑**：补齐点击深链（当前点击只打开会话首页）、多台电脑的显式切换与设备清理。
+3. **BLE 与后台公信力**：在保留“不猜结束”的前提下实现 BLE GATT/ABF 或明确收缩为 LAN-only 产品；Android 后台守候做机型耗电与送达实测。
+4. **iOS**：补齐 Xcode 工程、权限与后台能力验证。
+5. **多 Agent 适配器**：按 06 路线图逐个验证 Qoder、Workbuddy、opencode、Claude Code、Codex 的真实结束语义，并各自实现可视化配对入口。

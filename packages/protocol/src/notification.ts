@@ -7,13 +7,6 @@ export interface NotificationCopy {
   accentToken: '--ab-success' | '--ab-error' | '--ab-attention';
 }
 
-const RESULT_COPY: Record<SessionResult, { title: string; sentence: string; accentToken: NotificationCopy['accentToken'] }> = {
-  completed: { title: '本轮已完成', sentence: '已完成', accentToken: '--ab-success' },
-  failed: { title: '本轮出错', sentence: '执行出错', accentToken: '--ab-error' },
-  cancelled: { title: '本轮已取消', sentence: '已取消', accentToken: '--ab-attention' },
-  aborted: { title: '本轮已中止', sentence: '已中止', accentToken: '--ab-attention' },
-};
-
 /** < 60s: "N 秒"; < 60min: "N 分 M 秒"; else "N 小时 M 分"; 0 → "不到 1 秒". */
 export function formatDuration(durationMs: number | null | undefined): string {
   if (durationMs === null || durationMs === undefined || !Number.isFinite(durationMs) || durationMs < 0) return '';
@@ -36,21 +29,19 @@ export function notificationSessionName(title: string): string {
 }
 
 /**
- * Fixed local notification copy (docs/05 §6.2). `summary` is never accepted here:
- * summaries stay in the detail screen and never enter notification bodies.
+ * v0.5 local notification copy: only two outcomes and the session title.
+ * `summary`, duration, paths and error details never enter notification bodies.
  */
 export function buildNotificationCopy(input: {
   sessionTitle: string;
   result: SessionResult;
-  durationMs?: number | null;
 }): NotificationCopy {
-  const copy = RESULT_COPY[input.result];
-  const name = notificationSessionName(input.sessionTitle);
-  const duration = formatDuration(input.durationMs);
+  const completed = input.result === 'completed';
+  const name = Array.from(input.sessionTitle.trim()).length === 0 ? '未命名会话' : input.sessionTitle.trim();
   return {
-    title: copy.title,
-    body: `「${name}」${copy.sentence}${duration ? ` · 用时 ${duration}` : ''}`,
-    accentToken: copy.accentToken,
+    title: completed ? '已完成' : '需要人工介入',
+    body: name,
+    accentToken: completed ? '--ab-success' : '--ab-attention',
   };
 }
 

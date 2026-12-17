@@ -143,15 +143,11 @@ export interface SyncApi {
  */
 export function useSync({
   prefs,
-  focusSessionId,
 }: {
   prefs: NotifyPrefs;
-  focusSessionId: string | null;
 }): SyncApi {
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
-  const focusSessionIdRef = useRef<string | null>(focusSessionId);
-  focusSessionIdRef.current = focusSessionId;
 
   const bootRef = useRef<BootState | null>(null);
   if (bootRef.current === null) bootRef.current = loadBoot();
@@ -224,9 +220,7 @@ export function useSync({
       const saved = activeAccount?.host;
       if (!activeClient || !saved) return;
       const currentPrefs = prefsRef.current;
-      // Focus mode: other sessions stay silent in the notification tray. Their
-      // records are still synced and available under "结束记录".
-      if (currentPrefs.focusedOnly && focusSessionIdRef.current !== record.session_id) return;
+      // v0.5 speaks only in two outcomes: completed, or needs a human.
       const granted = await readNotificationPermission();
       if (!active) return;
       permissionRef.current = granted;
@@ -238,9 +232,9 @@ export function useSync({
         permissionGranted: granted,
         muted: false,
         allowCompleted: currentPrefs.completed,
-        allowFailed: currentPrefs.failed,
-        allowCancelled: currentPrefs.cancelled,
-        allowAborted: currentPrefs.aborted,
+        allowFailed: currentPrefs.attention,
+        allowCancelled: false,
+        allowAborted: currentPrefs.attention,
         hostPolicy: saved.policy,
         occurredAt: record.occurred_at,
         phoneNowMs: Date.now(),
@@ -252,7 +246,6 @@ export function useSync({
         buildNotificationCopy({
           sessionTitle: record.session_title,
           result: record.result,
-          durationMs: record.duration_ms,
         }),
       );
       if (sent) activeClient.markNotified(record.event_id);

@@ -1,143 +1,126 @@
 # AgentBell
 
-**只关注一个 Agent 会话，本轮结束手机亮一次。** 一款用 Tauri 2 构建的 Agent 会话专注与提醒器：手机首屏只回答「还在进行吗 / 本轮结束了吗 / 需不需要我介入」；聚焦会话结束时由手机本地生成通知。绑定在 DSH 会话窗口右上角 AgentBell「手机连接」里扫码完成，无需打开控制台。
+**Agent 在后台干活时，手机上只给你三种答案：进行中、已完成、需要人工介入。**  
+AgentBell 是一款用 Tauri 2 构建的 Agent 会话状态提醒应用：手机与电脑在同一局域网直连，没有账号、云端或中继。首版支持 DeepSeek Harness（DSH），在 DSH 会话窗口的「手机连接」弹窗里扫码绑定；电脑端把会话事件归约为三态，手机首页只列三组会话，每个会话本轮真正结束时按本地偏好发通知。
 
-当前仓库已跑通 **M1 + M2 LAN 垂直切片**：协议、linkd、DSH 连接器 / CLI 与手机端真实 LAN 配对、WSS 同步、通知回调已经接通；DSH Desktop 真实宿主已加载本地 bundle，Android debug APK 已在 MEIZU 21 真机上完成 LAN 配对与同步实测。**v0.4** 把手机端改为专注一个会话的安静首页与扫码绑定，并在 DSH 会话窗口增加「手机连接」二维码与设备管理弹窗。Android「后台守候（实验性）」前台服务已接入设置、构建与测试，锁屏真机送达与耗电待复测。手机端同时保留演示数据入口。BLE、本地 SQLite 与 iOS 构建仍待后续里程碑。
+当前版本 **v0.5 · 极简三态会话板**。相比 v0.4，移除了焦点会话、详情、收件箱、结束记录与活动流：首页改为「需要人工介入 / 进行中 / 已完成」三组，每行只有会话标题和一行状态说明；通知收敛为「已完成」与「需要人工介入」两种标题 + 会话标题；设置只保留提醒结果、通知权限、Android 后台守候、屏幕方向与连接信息。文档见 [docs/README.md](docs/README.md)。
 
-- 设计文档：[docs/README.md](docs/README.md)（需求、架构、UI/UX、适配器、协议、测试与路线图，v0.4）
-- v0.4 变更：[专注模式与可视化绑定](docs/07-focus-and-visual-pairing.md)
-- 视觉稿：[四屏竖屏基线](docs/assets/ui-mockup.svg) · [横竖屏与方向设置](docs/assets/ui-mockup-orientation.svg)
-- 里程碑进度与未接线项：[docs/06-test-plan-roadmap.md §12](docs/06-test-plan-roadmap.md)
+> **范围与边界**：已落地 DSH + Android + LAN；iOS 构建、BLE、手机本地 SQLite/Keystore、通知点击深链仍是后续项。Android「后台守候（实验性）」默认关闭，开启后只维持进入后台前已建立的 LAN WSS，不新开连接或重试，不承诺随时送达。手机当前真实模式的会话快照、偏好与设备令牌仍保存在 WebView localStorage。
+
+## 功能速览
+
+- **三态会话板**：需要人工介入（等待输入 / 出错 / 非正常结束）→ 进行中（可含多轮）→ 已完成（空闲且最近一轮正常结束，最多展示最近 5 个，计数覆盖全部）。每行只有标题与一行状态说明，没有对话正文、工具日志或耗时流水。
+- **结束判定**：只认 DSH 持久化的 `turn/end`。空闲、超时、断链、快照刷新、`agent/status`、`turn-stopping`、分叉父轮结束都不产生「已完成」或通知。
+- **克制通知**：手机本地判定是否发送；前台只更新列表；结果偏好分「已完成」「需要人工介入」。`cancelled` 永不通知；`aborted` 还需电脑端策略允许。通知标题只有两种结局，正文只有会话标题。
+- **可视化绑定**：DSH 会话窗口右上角「手机连接」→ 二维码弹窗（5 分钟、刷新、设备在线/解绑）→ 手机扫码 / 图片识别 / 粘贴邀请 → 核对电脑名、地址、证书指纹 → 确认配对。CLI 仅作诊断与备用入口。
+- **LAN 直连安全**：TLS 1.3 + 自签证书 SHA-256 指纹固定 + WSS，子协议 `agentbell.v1`；邀请单次消费，设备令牌可吊销。
+- **OLED 护屏与省电**：纯黑基线、静态界面、无常亮 API、无轮询、无滚动/帧动画；仅「进行中」状态点可低频呼吸（约 3.6 秒），系统减少动效时关闭。
+- **方向与布局**：手机本机偏好「跟随系统 / 竖屏 / 横屏」，只影响 AgentBell，不修改系统旋转锁定；按窗口计算 compact / short / split 档位。
+- **演示模式**：无需电脑即可从欢迎页进入，内有三态演示数据与「标记完成 / 需要人工介入」动作，用于预览列表、设置与本机通知（仅演示数据，不会控制真实 Agent）。
 
 ## 仓库结构
 
 | 路径 | 内容 |
 |---|---|
-| `packages/protocol` | 共享协议 v1：消息校验、ID、通知规则、快照分块、ABF / HMAC |
-| `services/linkd` | 电脑端守护进程：SQLite 事件日志、配对窗口、TLS + WSS 服务、快照与命令 |
-| `connectors/dsh` | DSH 适配器：事件归约器、16 组契约夹具、桥接队列、DSH 插件、`agentbell-dsh` CLI |
-| `apps/mobile` | 手机端：Tauri 2 + React + TypeScript + Vite；LAN 配对 / WSS 同步核心、Rust TLS 指纹固定传输、三档布局与 Quiet Signal 界面（另有演示模式） |
-| `docs` | 产品与工程文档、视觉稿、PNG 预览 |
+| `packages/protocol` | 共享协议 v1：信封校验、ID、配对邀请解析、通知资格与固定文案、快照分块、ABF/HMAC（BLE 规划保留） |
+| `services/linkd` | 电脑端守护进程：SQLite 事件日志、配对窗口、TLS 证书指纹、WSS 快照/增量/命令、设备吊销 |
+| `connectors/dsh` | DSH 适配器：事件归约器（三态/四结果）、16 组夹具、桥接队列、插件与可视化配对 API、`agentbell-dsh` CLI |
+| `packages/dsh-bundle` | 供 DSH 宿主加载的本地 bundle（Host 插件 + 浏览器「手机连接」弹窗） |
+| `apps/mobile` | Tauri 2 + React + TypeScript 手机端：三态首页、设置、配对与网页预览；真实 LAN 同步核心、Rust 传输、Android 后台守候插件 |
+| `docs` | 需求、架构、UI/UX、DSH 适配、协议、测试路线图、三态专题与视觉稿 |
 
 ## 快速开始
 
-要求：Node.js 24（用于原生 TypeScript 测试与 CLI）、pnpm 11；运行 Tauri 桌面壳另需 Rust 工具链。
+要求：Node.js 24、pnpm 11；运行 Tauri 壳层另需 Rust 工具链，构建 Android 还需 JDK 与 Android SDK/NDK。
 
 ```bash
 pnpm install
-pnpm test          # 协议 + linkd + 连接器 + 手机模型测试
-pnpm typecheck     # 各 workspace 包的 TypeScript 检查
-pnpm build         # 各包构建 + 手机 Web 产物
-pnpm --filter @agentbell/mobile dev   # 浏览器预览 http://localhost:1420
-CARGO_HOME=/tmp/agentbell-cargo-home cargo test --manifest-path apps/mobile/src-tauri/Cargo.toml
+pnpm test          # 协议 / linkd / DSH 适配器 / 手机模型共 73 项
+pnpm typecheck
+pnpm build
+pnpm --filter @agentbell/mobile dev       # 网页预览 http://localhost:1420
+pnpm --filter @agentbell/mobile tauri dev # 桌面壳
 ```
 
-手机端预览支持键盘与鼠标操作：在配对页选择“先用演示数据预览”。首页只关注一个会话，底部导航为「关注 / 设置」；点「选择要关注的会话」才会看到其他会话。宽窗口仍使用左侧 Rail + 单栏，次级页面（选择会话、结束记录、本轮详情、设置）按 compact / short / split 规则适配。设置 → 显示 → 屏幕方向可切换跟随系统 / 竖屏 / 横屏；浏览器里该设置只影响布局，真机上的方向锁定由原生壳层接入。
+网页预览支持演示模式走查（欢迎页 → 先用演示数据预览）。浏览器没有 Tauri 传输命令，真实配对与推送需在 Tauri 壳层或 Android 包中运行。
 
-### 可视化配对（v0.4 主路径）
+### 在 DSH 中安装并配对
 
-1. 重新加载 DSH 中的 `@agentbell/dsh-bundle`（bundle 同时提供 Host 路由与浏览器模块）。
-2. 在任意 DSH 会话窗口右上角点击 **手机连接**，打开二维码弹窗。
-3. 手机 App 点 **连接电脑** → **扫码连接**，扫描弹窗二维码并确认。
-4. 弹窗中可刷新二维码、查看已绑定手机在线状态并解除绑定。
-
-CLI 保留为诊断与备用入口：
-
-```bash
-node connectors/dsh/bin/agentbell-dsh.mjs pair   # 启动 linkd 并打印 5 分钟有效的配对链接
-pnpm --filter @agentbell/mobile tauri dev         # 在 Tauri 壳层中打开手机端界面
-```
-
-手机扫码后自动进入确认页，核对电脑名称、LAN 地址与证书指纹后确认连接。配对与同步走 TLS 1.3 固定证书指纹 + WSS，邀请中的 LAN 地址需能被手机访问；相机不可用时可拍照/选择二维码图片，粘贴 `agentbell://pair?...` 链接折叠为备选。浏览器独立预览没有 Tauri 传输命令，只用于布局与演示模式走查。BLE 尚未接入。
-
-### DSH 连接器 CLI
-
-```bash
-# 查看可用命令；AGENTBELL_HOME 可隔离数据目录（默认 ~/.agentbell）
-node connectors/dsh/bin/agentbell-dsh.mjs --help
-node connectors/dsh/bin/agentbell-dsh.mjs pair       # 启动 linkd（如需要）并显示二维码
-node connectors/dsh/bin/agentbell-dsh.mjs status --json
-node connectors/dsh/bin/agentbell-dsh.mjs devices
-node connectors/dsh/bin/agentbell-dsh.mjs unpair <device_id|--all>
-node connectors/dsh/bin/agentbell-dsh.mjs serve --port 47820
-```
-
-CLI 在 Node.js 24 下直接运行 TypeScript 源码。`connectors/dsh/src/plugin.ts` 同时导出 DSH 插件的默认对象与结构化 `plugin` 入口，供宿主加载；DSH 插件与 linkd 守护进程的 IPC 细节见 `docs/04-dsh-adapter.md` 与 `docs/05-protocol-api.md`。
-
-真实 DSH 宿主使用本地 bundle，而不是直接加载 TypeScript 源码：
+先构建本地 bundle，再在 DSH 的 `desktop` profile 中安装并启用（具体命令见下）：
 
 ```bash
 pnpm --filter @agentbell/dsh-connector run build:bundle
 dsh plugin --profile desktop add "link:$PWD/packages/dsh-bundle"
-# 在 profile 插件管理中启用 agentbell-dsh（或通过 plugin_manager 工具）
+# 可用 DSH 的插件管理（或 MCP plugin_manager）启用 agentbell-dsh
 ```
 
-插件连接日志写到 `~/.agentbell/plugin.log`；linkd 的 SQLite 日志、主机身份与证书默认保存在 `~/.agentbell/`（可用 `AGENTBELL_HOME` 覆盖）。Desktop `0.3.0-rc.2` 中 `ctx.sessions.list()` 可能为空，插件会自动用 `sessionQuery.listSessions()` 兜底枚举，并读取最新未闭合的 `turn/start` 来恢复进行中轮次；详见 `docs/04-dsh-adapter.md §2、§7.1`。
+1. 打开任意 DSH 会话窗口，点击右上角 **手机连接**；未就绪时弹窗会提示原因并可重试。
+2. 手机打开 AgentBell，点 **连接电脑 → 扫码连接**，扫弹窗二维码（相机不可用时可选择二维码图片，或粘贴 `agentbell://pair?...` 链接）。
+3. 核对电脑名称、LAN 地址、证书指纹，点确认。
+4. 回到手机首页查看三态会话；弹窗里可刷新二维码、查看设备在线状态、解除绑定。
 
-### Tauri 壳层
+> linkd 与 DSH 插件按需启动，数据默认在 `~/.agentbell`（可用 `AGENTBELL_HOME` 隔离）。手机必须能访问电脑的 LAN 地址；首次会请求相机权限与（Android 13+）通知权限。可视化配对依赖 DSH 本机 Web 服务与浏览器同源策略，接口尚未实现显式 Origin/Sec-Fetch-Site 校验。
+
+CLI 保留为诊断与备用入口：
 
 ```bash
-pnpm --filter @agentbell/mobile tauri dev       # 桌面壳（需 Rust + 系统 WebView 依赖）
-pnpm --filter @agentbell/mobile tauri icon src-tauri/icons/source.png
-pnpm --filter @agentbell/mobile tauri android init   # 需要 Android SDK
-pnpm --filter @agentbell/mobile tauri android dev
-pnpm --filter @agentbell/mobile tauri ios init       # 需要 Xcode 与 CocoaPods
-pnpm --filter @agentbell/mobile tauri ios dev
+node connectors/dsh/bin/agentbell-dsh.mjs --help
+node connectors/dsh/bin/agentbell-dsh.mjs pair       # 启动 linkd 并输出 5 分钟配对邀请
+node connectors/dsh/bin/agentbell-dsh.mjs status --json
+node connectors/dsh/bin/agentbell-dsh.mjs devices
+node connectors/dsh/bin/agentbell-dsh.mjs unpair <device_id|--all>
 ```
 
-- `src-tauri` 包含 `set_screen_orientation` 命令、通知插件权限与 `tauri.conf.json`；本地 Tauri 插件 `tauri-plugin-standby` 提供 Android 后台守候前台服务（`specialUse`、低干扰常驻通知、`start` / `stop` / `isRunning` 命令与划掉任务时清理）。
-- 扫码需要相机权限：`apps/mobile/scripts/prepare-android.mjs` 在 Android 构建前为生成的 `AndroidManifest.xml` 补齐 `CAMERA` / `POST_NOTIFICATIONS`（`gen/` 不入库），iOS 用途说明在 `src-tauri/Info.ios.plist`。
-- Android 构建使用临时 SDK / NDK（`ANDROID_HOME`、`NDK_HOME`、`JAVA_HOME`）；debug APK 位于 `apps/mobile/src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk`（`gen/` 目录不入库）。本轮已在 Android 16 / API 36 的 MEIZU 21 上完成 LAN 配对与同步真机验证；iOS 包尚未构建。
-- 若 `cargo` 需要可写的依赖缓存目录，可执行 `CARGO_HOME=/tmp/agentbell-cargo-home cargo check`（在 `apps/mobile/src-tauri` 下）。
+DSH `0.3.0-rc.2` 中 `ctx.sessions.list()` 可能为空，插件会自动用 `sessionQuery.listSessions()` 兜底，并读取未闭合的 `turn/start` 恢复进行中轮次；细节见 [docs/04-dsh-adapter.md](docs/04-dsh-adapter.md)。
 
-## 里程碑进度
+### Android 构建
 
-### M2 · 手机端 LAN 垂直切片（已落地，待真机）
+- `apps/mobile/scripts/prepare-android.mjs` 在构建前为生成的 `AndroidManifest.xml` 补齐 `INTERNET`、`POST_NOTIFICATIONS`、`CAMERA` 与相机可选特性；通知与自研后台守候插件在合并清单中加入 `FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_SPECIAL_USE`、`specialUse` 服务，最终 debug 包还合并了 `RECEIVE_BOOT_COMPLETED`、`WAKE_LOCK` 与 `ACCESS_LOCAL_NETWORK`（`gen/` 不入库）。
+- debug APK 路径：`apps/mobile/src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk`。
+- 2026-12-17 v0.5 构建：`app.agentbell.mobile`，versionName `0.5.0` / versionCode `5000`，minSdk 24 / target 37，`arm64-v8a`，约 35 MB；SHA-256 `4d28ac573b4800d9fb3d191eeedba03ad4e0968cf76d58c8b9e5a9284c9cc35d`（debug 签名，重打后会变化）。
+- 本轮构建环境使用临时 Android SDK（packages/platforms 35–37、NDK 27.2.12479018）、临时 Gradle 缓存与 `/tmp/agentbell-cargo-home`；换机器时需按本机环境重新设置 `ANDROID_HOME` / `NDK_HOME` / `JAVA_HOME`。Rust Android 目标为 `aarch64-linux-android` 等。
+- 安装到真机：`adb install -r <apk>`；若设备处于 `USER_RESTRICTED`，先解锁手机后再安装。
+- iOS 尚未构建；运行 `pnpm --filter @agentbell/mobile tauri ios init` 需 Xcode 与 CocoaPods，且后台通知策略尚未设计验证。
 
-**已完成**
+## 通知与后台守候
 
-- 手机端同步核心：`agentbell://pair` 邀请解析与校验、可替换传输抽象、配对 / hello / 快照 / 增量 / 命令 / 重连状态机、通知记录回调与通知已发送标记；后台守候只保持已建立链路，不新开连接或重试；16 项同步测试通过。
-- Rust Tauri 传输：`wss_connect` / `wss_send` / `wss_close` 命令，TLS 1.3 + 自签证书 SHA-256 指纹校验，事件 `lan-event`；`cargo test` 2 项测试通过（连接成功、证书指纹不匹配拒绝）。
-- 手机端真实数据接线：配对页（欢迎 / 粘贴邀请 / 核对确认 / 错误与重试）、真实账号的会话与收件箱、设置页（连接状态、通知权限、断开与解除配对）、增量通知回调；演示模式与本地通知保持可用。
-- 视觉回归：390×844 / 844×390 下的欢迎、邀请、确认、错误、演示会话、收件箱、设置与屏幕方向页走查；低高度横屏配对页使用两列布局，旋转不丢表单状态。
-- Android 后台守候（实验性）：设置页开关与说明；`tauri-plugin-standby` 前台服务、低干扰常驻通知与 `onTaskRemoved` 清理；开启后可在后台/锁屏保持进入后台时已建立的 LAN WSS 连接并由本机通知，后台断链后不重连、回前台补齐；合并清单与 debug APK 构建校验通过。
+| 项目 | 当前行为 |
+|---|---|
+| 判定位置 | 手机本地（`packages/protocol/src/notification.ts` 与 `useSync.ts`）：权限、前后台、结果偏好、电脑 `notify_on_aborted`、±120 秒新鲜度、事件/轮次去重 |
+| 通知标题 | `completed` → **已完成**；`failed` / `aborted` → **需要人工介入** |
+| 通知正文 | 仅会话标题（空标题回退「未命名会话」）；不含摘要、时长、路径、错误或工具信息 |
+| 不通知 | 前台；`cancelled`；`aborted` 未同时满足电脑策略与手机开关；权限未授予；过旧/重复事件；历史快照 |
+| 点击通知 | 目前仅由系统打开 App，不深链到具体会话（后续项） |
+| Android 后台守候 | 设置 → 后台守候（实验性，默认关）。开启后通过前台服务（`specialUse`）+ 低干扰常驻通知维持进入后台前已建立的 WSS；断链后不重连、回前台补齐；关闭开关或划掉任务即停止服务 |
+| OLED / 省电 | 首页纯黑底、无图片插画/渐变/滚动条常驻；仅「进行中」点可 3.6 秒呼吸且尊重减少动效；无常亮、无轮询 |
 
-**真机与宿主验证（2026-12-16）**
+## 测试与验证
 
-- Android debug APK 已构建并在 MEIZU 21（Android 16 / API 36）上安装；与电脑 linkd 经 LAN 完成配对、在线同步、会话列表与进行中轮次显示。
-- 真实 DSH Desktop `0.3.0-rc.2` 通过本地 bundle 启用 `agentbell-dsh` 插件；插件以 `sessionQuery` 兜底枚举会话（100 条）并 hydration 2 个活动轮次，linkd `event_count` 随事件持续增长。
-- Rust WSS 握手已携带 `Sec-WebSocket-Protocol: agentbell.v1`，匹配 linkd 的 WebSocket 子协议校验。
+```bash
+pnpm test
+pnpm typecheck
+pnpm build
+CARGO_HOME=/tmp/agentbell-cargo-home cargo test --manifest-path apps/mobile/src-tauri/Cargo.toml
+```
 
-**尚未完成**
+2026-12-17 的 v0.5 基线：`pnpm test` **73 项通过**（protocol 14 / linkd 17 / connector 24 / mobile 18），`pnpm typecheck` 与 `pnpm build` 通过；390×844、844×390 走查截图位于 [docs/assets/ui-v05-sessions.png](docs/assets/ui-v05-sessions.png)、[ui-v05-settings.png](docs/assets/ui-v05-settings.png)、[ui-v05-sessions-landscape.png](docs/assets/ui-v05-sessions-landscape.png)。
 
-- BLE GATT / ABF 传输与后台 BLE；Android 后台守候的 BLE 版本。
-- 手机本地 SQLite 持久化；当前真实模式的会话、未读、设备账号与偏好仍存于 localStorage。
-- 通知点击深链；Android 后台守候的锁屏送达与耗电真机复测（前台通知路径已接通；退后台默认断开 LAN，iOS LAN 退后台不提醒）。
-- iOS 构建与真机配对、耗电测量、发布签名。
+v0.4 历史真机链路（MEIZU 21 / Android 16，DSH Desktop `0.3.0-rc.2`）：本地 bundle 加载、二维码弹窗配对、TLS 指纹固定 WSS（子协议 `agentbell.v1`）、会话同步与预览 APK 均已验证；v0.5 改动集中在界面、状态模型、设置与通知文案，发布前仍需按新包重跑真机链路并复测后台守候与耗电。完整矩阵、待办与验收见 [docs/06-test-plan-roadmap.md](docs/06-test-plan-roadmap.md)。
 
-### M1 已完成 / 未完成
+## 文档
 
-**已完成**
+- [文档入口与索引](docs/README.md)
+- [01 需求规格](docs/01-requirements.md) · [02 架构](docs/02-architecture.md) · [03 UI/UX 设计](docs/03-ui-ux-design.md)
+- [04 DSH 适配](docs/04-dsh-adapter.md) · [05 协议与 API](docs/05-protocol-api.md) · [06 测试计划与路线图](docs/06-test-plan-roadmap.md)
+- [07 v0.5 三态与可视化绑定](docs/07-focus-and-visual-pairing.md)
 
-- 共享协议：消息校验、事件/会话 ID、通知资格判定、固定通知文案、快照分块、ABF / HMAC 与安全随机工具，带测试。
-- linkd：SQLite WAL 事件日志、幂等提交与游标、设备配对 / 吊销、快照与分块、TLS 1.3 自签证书（SHA-256 指纹）、WSS hello / 增量 / 快照 / 命令与测试；分块参数已回写协议文档（45 KiB 原始 / 10 KiB 分块）。
-- DSH 适配器：`session/*`、`turn/*` 等一系列事件的归约器与 16 组契约夹具；`TurnEndReason` 到四结果的映射；串行桥接与 IPC 守护进程；`agentbell-dsh` CLI。
-- 手机端：Quiet Signal 纯黑主题、三档自适应布局、会话 / 收件箱 / 设置 / 配对界面、通知偏好、演示轮次结束与提醒、屏幕方向设置、Web 与 Tauri 通知桥。
-- 文档：v0.3 设计基线与视觉稿（含横竖屏与方向设置）、根 README（本文）；M1 实现进度见 `docs/06-test-plan-roadmap.md §12`。
+## 后续路线
 
-**尚未完成（M2 起）**
+- 稳定性：通知点击深链、显式 Origin 校验、后台/锁屏送达与耗电实测、Android 通知渠道细化。
+- 存储：手机端从 localStorage 迁移到 SQLite + 系统安全存储（Keystore/Keychain）。
+- 平台：iOS 构建与真机验证；BLE/ABF 仍需先满足后台与「真实结束」约束。
+- 多 Agent：Qoder、Workbuddy、opencode、Claude Code、Codex 逐一提供真实结束语义适配与各自应用界面内的可视化绑定入口。
 
-- 手机端 BLE 传输：GATT / ABF、后台 BLE 与断线重连（LAN 垂直切片已在上方落地）。
-- 手机本地持久化（SQLite）、静音时段完整接线与通知点击深链。
-- iOS 16+ 本地通知与 `bluetooth-central` 后台模式；Android 后台守候的 BLE 版本与机型耗电实测。
-- iOS 真机构建与 06 第 6 节的完整 T-DEVICE / T-ORIENT / T-POWER 用例矩阵；DSH 契约 D-01～D-10 的完整实机结论。
-
-## 安全与隐私边界
-
-- 没有账号、云端、中继或 APNs / FCM；手机与电脑通过 LAN 或 BLE 直连，详细协议与错误码见 [docs/05-protocol-api.md](docs/05-protocol-api.md)。
-- 关闭摘要分享时，事件与通知只含会话元数据；即使开启，摘要也只进入 App 收件箱与详情，不进入通知正文。
-- 本地测试数据、证书与 SQLite 文件位于被 `.gitignore` 排除的目录或临时目录中；真实部署前请在 06 的真机矩阵上复核后台送达率与耗电。
-
-## 许可
+## 许可证
 
 见 [LICENSE](LICENSE)。

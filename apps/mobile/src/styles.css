@@ -2400,3 +2400,268 @@ input:focus-visible {
     padding-bottom: 12px;
   }
 }
+
+/* --------------------------------------------------------------------------
+   v0.5 — quiet session board. No information stream: three states, one line
+   per session. Pure black surfaces, no large fills or bright panels.
+   -------------------------------------------------------------------------- */
+.quiet-page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  width: 100%;
+  max-width: var(--ab-content-max);
+  min-height: 0;
+  margin: 0 auto;
+  background: var(--ab-black);
+}
+
+.quiet-head {
+  flex: 0 0 auto;
+  padding: 22px 20px 14px;
+}
+
+.quiet-head-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.quiet-head h1 {
+  margin: 0;
+  color: var(--ab-text);
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1.25;
+}
+
+.quiet-connection {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ab-text-2);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.quiet-summary {
+  margin: 10px 0 0;
+  color: var(--ab-text-2);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.6;
+}
+
+.quiet-host {
+  margin: 2px 0 0;
+  overflow: hidden;
+  color: var(--ab-text-3);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.quiet-list {
+  flex: 1;
+  min-height: 0;
+  padding: 0 20px 24px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.quiet-group {
+  padding-top: 18px;
+  border-top: 1px solid var(--ab-divider);
+}
+
+.quiet-group:first-child {
+  border-top: 0;
+}
+
+.quiet-group-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  line-height: 1.5;
+}
+
+.quiet-dot {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ab-text-3);
+}
+
+.tone-attention .quiet-group-title,
+.tone-attention .quiet-line {
+  color: var(--ab-attention);
+}
+
+.tone-attention .quiet-dot {
+  border-radius: 1px;
+  background: var(--ab-attention);
+}
+
+.tone-running .quiet-group-title {
+  color: var(--ab-running);
+}
+
+.tone-running .quiet-dot {
+  background: var(--ab-running);
+  animation: quiet-breathe 3.6s ease-in-out infinite;
+}
+
+.tone-completed .quiet-group-title {
+  color: var(--ab-text-2);
+}
+
+@keyframes quiet-breathe {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tone-running .quiet-dot {
+    animation: none;
+  }
+}
+
+.quiet-group-count {
+  margin-left: auto;
+  color: var(--ab-text-3);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+}
+
+.quiet-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--ab-divider);
+}
+
+.quiet-group .quiet-row:last-child {
+  border-bottom: 0;
+}
+
+.quiet-row-copy {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.quiet-title {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--ab-text);
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.quiet-line {
+  margin: 2px 0 0;
+  color: var(--ab-text-2);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.tone-running .quiet-line {
+  color: var(--ab-text-2);
+}
+
+.tone-completed .quiet-line {
+  color: var(--ab-text-3);
+}
+
+.quiet-demo-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 12px;
+  align-items: center;
+}
+
+.quiet-demo-actions .text-button {
+  min-height: 44px;
+  color: var(--ab-text-2);
+  font-size: 13px;
+}
+
+.quiet-empty {
+  flex: 1;
+  padding: 32px 20px;
+}
+
+.quiet-empty-title {
+  margin: 0;
+  color: var(--ab-text);
+  font-size: 18px;
+  font-weight: 500;
+}
+
+.quiet-empty-copy {
+  max-width: 30ch;
+  margin: 8px 0 0;
+  color: var(--ab-text-2);
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+/* Rail modes: keep the header and list comfortably readable on wide screens. */
+.layout-split .quiet-head,
+.layout-short .quiet-head {
+  padding-top: 26px;
+}
+
+.layout-split .quiet-page,
+.layout-short .quiet-page {
+  max-width: 760px;
+}
+
+/* Short landscape: compress vertical rhythm so all three states fit. */
+@media (max-height: 520px) {
+  .quiet-head {
+    padding-top: 12px;
+    padding-bottom: 6px;
+  }
+
+  .quiet-head h1 {
+    font-size: 21px;
+  }
+
+  .quiet-summary {
+    margin-top: 4px;
+  }
+
+  .quiet-host {
+    display: none;
+  }
+
+  .quiet-list {
+    padding-bottom: 14px;
+  }
+
+  .quiet-group {
+    padding-top: 10px;
+  }
+
+  .quiet-row {
+    padding: 7px 0;
+  }
+}

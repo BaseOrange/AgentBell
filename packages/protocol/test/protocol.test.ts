@@ -135,24 +135,27 @@ test('event_id is the first 32 hex chars of the documented SHA-256 input', async
 });
 
 test('notification copy and duration formatting are fixed', () => {
-  assert.deepEqual(buildNotificationCopy({ sessionTitle: '修复登录接口', result: 'completed', durationMs: 134_000 }), {
-    title: '本轮已完成',
-    body: '「修复登录接口」已完成 · 用时 2 分 14 秒',
+  assert.deepEqual(buildNotificationCopy({ sessionTitle: '修复登录接口', result: 'completed' }), {
+    title: '已完成',
+    body: '修复登录接口',
     accentToken: '--ab-success',
   });
-  assert.deepEqual(buildNotificationCopy({ sessionTitle: '部署脚本', result: 'failed', durationMs: 0 }), {
-    title: '本轮出错',
-    body: '「部署脚本」执行出错 · 用时 不到 1 秒',
-    accentToken: '--ab-error',
-  });
-  assert.deepEqual(buildNotificationCopy({ sessionTitle: '整理文档', result: 'cancelled', durationMs: null }), {
-    title: '本轮已取消',
-    body: '「整理文档」已取消',
+  assert.deepEqual(buildNotificationCopy({ sessionTitle: '部署脚本', result: 'failed' }), {
+    title: '需要人工介入',
+    body: '部署脚本',
     accentToken: '--ab-attention',
   });
-  assert.equal(buildNotificationCopy({ sessionTitle: '调研', result: 'aborted', durationMs: null }).body, '「调研」已中止');
-  const long = buildNotificationCopy({ sessionTitle: '一二三四五六七八九十一二三四五六七八九十甲乙丙', result: 'completed' });
-  assert.equal(long.body, '「一二三四五六七八九十一二三四五六七八九十…」已完成');
+  assert.deepEqual(buildNotificationCopy({ sessionTitle: '整理文档', result: 'cancelled' }), {
+    title: '需要人工介入',
+    body: '整理文档',
+    accentToken: '--ab-attention',
+  });
+  assert.deepEqual(buildNotificationCopy({ sessionTitle: '调研', result: 'aborted' }), {
+    title: '需要人工介入',
+    body: '调研',
+    accentToken: '--ab-attention',
+  });
+  assert.equal(buildNotificationCopy({ sessionTitle: '  ', result: 'completed' }).body, '未命名会话');
   assert.equal(formatDuration(undefined), '');
   assert.equal(formatDuration(-1), '');
   assert.equal(formatDuration(999), '不到 1 秒');

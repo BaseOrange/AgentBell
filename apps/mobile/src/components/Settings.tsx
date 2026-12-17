@@ -87,8 +87,8 @@ export function OrientationPage({
           </div>
           <div className="helper-block">
             <p>选择后立即生效，并保存在这台设备上。</p>
-            <p>切换时保留当前页面、筛选、已输入内容与连接状态。</p>
-            <p>横屏与宽屏会自动使用左侧导航；宽屏下会话和收件箱使用左右分栏。</p>
+            <p>切换时保留当前三态列表与连接状态。</p>
+            <p>横屏与宽屏会自动使用左侧导航；会话列表按可用宽度排布。</p>
           </div>
           <p className="subtle small-note">
             窄窗口、分屏或系统限制可能改变实际显示的布局。布局按可用窗口尺寸自适应，不依赖方向选择本身。
@@ -186,7 +186,7 @@ export function SettingsPage({
               <div className="setting-row">
                 <span className="setting-copy">
                   <span className="setting-label">系统通知权限</span>
-                  <span className="setting-desc">未授权时，本轮结束只更新关注页与结束记录</span>
+                  <span className="setting-desc">未授权时，结果只更新会话状态</span>
                 </span>
                 <button
                   type="button"
@@ -197,12 +197,6 @@ export function SettingsPage({
                   {permission === true ? '已允许' : permission === null ? '检查权限' : '开启'}
                 </button>
               </div>
-              <Toggle
-                checked={prefs.focusedOnly}
-                label="只提醒关注的会话"
-                description="其余会话结束时保持安静；记录仍会保留在「结束记录」里"
-                onChange={set('focusedOnly')}
-              />
               {standbySupported && (
                 <Toggle
                   checked={prefs.backgroundStandby}
@@ -213,32 +207,20 @@ export function SettingsPage({
               )}
               <Toggle
                 checked={prefs.completed}
-                label="本轮完成"
-                description="收到 completed 记录时提醒"
+                label="已完成"
+                description="会话完成时通知"
                 onChange={set('completed')}
               />
               <Toggle
-                checked={prefs.failed}
-                label="本轮失败"
-                description="收到 failed 记录时提醒"
-                onChange={set('failed')}
-              />
-              <Toggle
-                checked={prefs.aborted}
-                label="被中断"
-                description="默认关闭；打开后 aborted 也提醒"
-                onChange={set('aborted')}
-              />
-              <Toggle
-                checked={prefs.cancelled}
-                label="已取消"
-                description="默认关闭；手动取消通常不需要打扰"
-                onChange={set('cancelled')}
+                checked={prefs.attention}
+                label="需要人工介入"
+                description="会话需要你确认或处理时通知"
+                onChange={set('attention')}
               />
             </div>
             <p className="helper-line">
               <IconLock width={16} height={16} />
-              通知只显示会话名、结果与用时；摘要只在结束记录详情里显示。
+              通知只显示结果和会话名。
             </p>
           </section>
 
@@ -273,7 +255,7 @@ export function SettingsPage({
               <div className="setting-row setting-static">
                 <span className="setting-copy">
                   <span className="setting-label">AgentBell</span>
-                  <span className="setting-desc">M2 LAN 预览 · 0.2.0</span>
+                  <span className="setting-desc">会话状态 · v0.5</span>
                 </span>
               </div>
               {demo ? (
