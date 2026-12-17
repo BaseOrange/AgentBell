@@ -69,6 +69,7 @@ test('default prefs notify for completed and human-attention outcomes', () => {
     completed: true,
     attention: true,
     backgroundStandby: false,
+    keepScreenOn: true,
   });
 });
 
