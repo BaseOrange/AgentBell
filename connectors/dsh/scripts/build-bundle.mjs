@@ -1,4 +1,4 @@
-import { mkdir } from 'node:fs/promises';
+import { copyFile, mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
@@ -27,3 +27,9 @@ for (const [entry, output] of [
     logLevel: 'info',
   });
 }
+
+await copyFile(
+  resolve(root, 'connectors/dsh/src/client.js'),
+  resolve(bundle, 'client.js'),
+);
+console.log(`Copied browser client -> ${resolve(bundle, 'client.js')}`);

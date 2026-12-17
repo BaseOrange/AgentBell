@@ -14,6 +14,7 @@
   "dependencies": {
     "@agentbell/linkd": "workspace:*",
     "@agentbell/protocol": "workspace:*",
+    "qrcode-generator": "^2.0.4",
     "qrcode-terminal": "^0.12.0"
   },
   "devDependencies": {

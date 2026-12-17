@@ -5,13 +5,17 @@ import {
   createDemoData,
   DEFAULT_NOTIFY_PREFS,
   endDemoTurn,
+  focusSnapshot,
   notificationCopy,
+  otherSessionSummary,
+  pickSuggestedSession,
   shouldNotify,
   type DemoData,
   type NotifyPrefs,
 } from './model.ts';
 import { useLayoutMode, useWindowSize } from './useLayout.ts';
-import { DetailPlaceholder, InboxList, Rail, SessionList, TabBar, type Section } from './components/Lists.tsx';
+import { Rail, TabBar, type Tab } from './components/Lists.tsx';
+import { FocusHome, RecordsList, SessionPicker } from './components/Focus.tsx';
 import { SessionDetail, TurnDetail } from './components/Detail.tsx';
 import { SettingsPage } from './components/Settings.tsx';
 import { PairingScreen } from './components/Pairing.tsx';
@@ -27,12 +31,18 @@ import { connectionLabel, useSync } from './sync/useSync.ts';
 const KEYS = {
   prefs: 'agentbell.prefs',
   orientation: 'agentbell.orientation',
-  read: 'agentbell.readTurns',
+  focus: 'agentbell.focus',
 } as const;
 
-type DetailTarget =
-  | { type: 'session'; sessionId: string }
-  | { type: 'turn'; turnId: string; from: 'sessions' | 'inbox' };
+type View = 'home' | 'picker' | 'records' | 'session' | 'turn' | 'settings';
+type TurnOrigin = 'home' | 'records';
+
+interface FocusState {
+  initialized: boolean;
+  sessionId: string | null;
+}
+
+const INITIAL_FOCUS: FocusState = { initialized: false, sessionId: null };
 
 function readStorage<T>(key: string, fallback: T): T {
   try {
@@ -62,8 +72,23 @@ function readPrefs(): NotifyPrefs {
     failed: stored.failed ?? DEFAULT_NOTIFY_PREFS.failed,
     aborted: stored.aborted ?? DEFAULT_NOTIFY_PREFS.aborted,
     cancelled: stored.cancelled ?? DEFAULT_NOTIFY_PREFS.cancelled,
+    focusedOnly: stored.focusedOnly ?? DEFAULT_NOTIFY_PREFS.focusedOnly,
     backgroundStandby: stored.backgroundStandby ?? DEFAULT_NOTIFY_PREFS.backgroundStandby,
   };
+}
+
+function readFocus(): FocusState {
+  const stored = readStorage<unknown>(KEYS.focus, null);
+  if (stored && typeof stored === 'object') {
+    const record = stored as { initialized?: unknown; sessionId?: unknown };
+    if (typeof record.initialized === 'boolean') {
+      return {
+        initialized: record.initialized,
+        sessionId: typeof record.sessionId === 'string' ? record.sessionId : null,
+      };
+    }
+  }
+  return INITIAL_FOCUS;
 }
 
 export default function App() {
@@ -77,28 +102,34 @@ export default function App() {
     return isOrientation(stored) ? stored : 'system';
   });
   const [demo, setDemo] = useState<DemoData>(() => createDemoData());
-  const sync = useSync({ prefs });
-  const [section, setSection] = useState<Section>('sessions');
-  const [detail, setDetail] = useState<DetailTarget | null>(null);
+  const [focusState, setFocusState] = useState<FocusState>(readFocus);
+  const sync = useSync({ prefs, focusSessionId: focusState.sessionId });
+  const [view, setView] = useState<View>('home');
+  const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
+  const [selectedTurnId, setSelectedTurnId] = useState<string | null>(null);
+  const [turnOrigin, setTurnOrigin] = useState<TurnOrigin>('records');
   const [settingsPage, setSettingsPage] = useState<'root' | 'orientation'>('root');
   const [toast, setToast] = useState<string | null>(null);
-  const [readIds, setReadIds] = useState<Set<string>>(() => {
-    const saved = readStorage<unknown>(KEYS.read, null);
-    if (Array.isArray(saved)) return new Set(saved.filter((value): value is string => typeof value === 'string'));
-    return new Set(sync.mode === 'demo' ? demo.turns.slice(2).map((turn) => turn.event_id) : []);
-  });
   const toastTimer = useRef<number | null>(null);
 
   const isDemo = sync.mode === 'demo';
   const hasHost = isDemo || (sync.mode === 'real' && Boolean(sync.account?.host));
-  const hasRealHost = sync.mode === 'real' && Boolean(sync.account?.host);
   const activeHost = isDemo ? demo.host : sync.hostInfo;
   const activeSessions = isDemo ? demo.sessions : sync.sessions;
   const activeTurns = isDemo ? demo.turns : sync.turns;
   const hostName = activeHost?.name ?? '';
-  const unreadIds = useMemo(
-    () => new Set(activeTurns.filter((turn) => !readIds.has(turn.event_id)).map((turn) => turn.event_id)),
-    [activeTurns, readIds],
+
+  const focusSession = useMemo(
+    () => activeSessions.find((session) => session.session_id === focusState.sessionId) ?? null,
+    [activeSessions, focusState.sessionId],
+  );
+  const focus = useMemo(
+    () => (focusSession ? focusSnapshot(focusSession, activeTurns) : null),
+    [focusSession, activeTurns],
+  );
+  const other = useMemo(
+    () => otherSessionSummary(activeSessions, focusState.sessionId),
+    [activeSessions, focusState.sessionId],
   );
 
   useEffect(() => {
@@ -111,13 +142,41 @@ export default function App() {
   }, [orientation]);
 
   useEffect(() => {
-    writeStorage(KEYS.read, [...readIds]);
-  }, [readIds]);
+    writeStorage(KEYS.focus, focusState);
+  }, [focusState]);
+
+  // First run (or after the focused session disappears) quietly picks a single
+  // session to follow: running first, then blocked/errored. Ended sessions never
+  // re-attract focus on their own.
+  useEffect(() => {
+    if (!hasHost) return;
+    if (!focusState.initialized) {
+      if (activeSessions.length === 0) {
+        if (isDemo || sync.connection.phase === 'online') {
+          setFocusState({ initialized: true, sessionId: null });
+        }
+        return;
+      }
+      setFocusState({ initialized: true, sessionId: pickSuggestedSession(activeSessions) });
+      return;
+    }
+    if (focusState.sessionId !== null && focusSession === null) {
+      setFocusState({ initialized: true, sessionId: pickSuggestedSession(activeSessions) });
+    }
+  }, [
+    hasHost,
+    isDemo,
+    activeSessions,
+    focusState.initialized,
+    focusState.sessionId,
+    focusSession,
+    sync.connection.phase,
+  ]);
 
   useEffect(() => {
     if (!standbyAvailable) return;
     let cancelled = false;
-    const shouldRun = prefs.backgroundStandby && hasRealHost;
+    const shouldRun = prefs.backgroundStandby && hasHost && sync.mode === 'real';
     const syncStandby = async (): Promise<void> => {
       try {
         if (!shouldRun) {
@@ -147,7 +206,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [prefs.backgroundStandby, hasRealHost, standbyAvailable]);
+  }, [prefs.backgroundStandby, hasHost, sync.mode, standbyAvailable]);
 
   useEffect(
     () => () => {
@@ -162,42 +221,40 @@ export default function App() {
     toastTimer.current = window.setTimeout(() => setToast(null), 3200);
   }
 
-  function markRead(ids: string[]): void {
-    if (ids.length === 0) return;
-    setReadIds((current) => {
-      if (ids.every((id) => current.has(id))) return current;
-      const next = new Set(current);
-      for (const id of ids) next.add(id);
-      return next;
-    });
+  function clearFocus(): void {
+    setFocusState({ initialized: true, sessionId: null });
   }
 
-  function navigate(next: Section): void {
-    setSection(next);
-    setDetail(null);
+  function selectFocus(sessionId: string): void {
+    setFocusState({ initialized: true, sessionId });
+    setView('home');
+  }
+
+  function navigate(tab: Tab): void {
+    setView(tab === 'settings' ? 'settings' : 'home');
     setSettingsPage('root');
   }
 
   function openSession(sessionId: string): void {
-    setDetail({ type: 'session', sessionId });
+    setSelectedSessionId(sessionId);
+    setView('session');
   }
 
-  function openTurn(turnId: string, from: 'inbox' | 'sessions'): void {
-    markRead([turnId]);
-    setDetail({ type: 'turn', turnId, from });
+  function openTurn(turnId: string, from: TurnOrigin): void {
+    setSelectedTurnId(turnId);
+    setTurnOrigin(from);
+    setView('turn');
   }
 
-  function goBack(): void {
-    if (detail?.type === 'turn' && detail.from === 'inbox') setSection('inbox');
-    setDetail(null);
+  function backFromTurn(): void {
+    setView(turnOrigin === 'home' ? 'home' : 'records');
   }
 
   function startDemo(): void {
     const fresh = createDemoData();
     setDemo(fresh);
-    setReadIds(new Set(fresh.turns.slice(2).map((turn) => turn.event_id)));
-    setSection('sessions');
-    setDetail(null);
+    setFocusState({ initialized: false, sessionId: null });
+    setView('home');
     setSettingsPage('root');
     sync.enterDemo();
   }
@@ -205,21 +262,24 @@ export default function App() {
   function resetDemo(): void {
     const fresh = createDemoData();
     setDemo(fresh);
-    setReadIds(new Set(fresh.turns.slice(2).map((turn) => turn.event_id)));
-    setSection('sessions');
-    setDetail(null);
+    setFocusState({ initialized: false, sessionId: null });
+    setView('home');
     showToast('演示数据已重置');
   }
 
   function leaveDemo(): void {
     sync.leaveDemo();
-    setSection('sessions');
-    setDetail(null);
+    setFocusState({ initialized: false, sessionId: null });
+    setView('home');
     setSettingsPage('root');
   }
 
-  function handleDemoEnd(sessionId: string, result: SessionResult): void {
-    const outcome = endDemoTurn(demo.sessions, sessionId, result);
+  function handleDemoEnd(result: SessionResult): void {
+    if (!focusSession) {
+      showToast('请先选择一个正在运行的会话');
+      return;
+    }
+    const outcome = endDemoTurn(demo.sessions, focusSession.session_id, result);
     const record = outcome.record;
     if (!record) {
       showToast('这个会话当前不可结束');
@@ -230,18 +290,18 @@ export default function App() {
     void (async () => {
       const granted = await requestNotificationPermission();
       if (!granted) {
-        showToast('未获得系统通知权限，仅更新收件箱');
+        showToast('未获得系统通知权限，仅更新关注页');
         return;
       }
       const shown = await showLocalNotification(notificationCopy(record));
-      if (!shown) showToast('通知未发送，仅更新收件箱');
+      if (!shown) showToast('通知未发送，仅更新关注页');
     })();
   }
 
   function handleDisconnect(): void {
     void sync.disconnect().then(() => {
-      setSection('sessions');
-      setDetail(null);
+      setFocusState({ initialized: false, sessionId: null });
+      setView('home');
       setSettingsPage('root');
     });
   }
@@ -288,26 +348,65 @@ export default function App() {
     );
   }
 
-  const showNavigation = !(layout === 'compact' && detail !== null);
-  const selectedSession = detail?.type === 'session'
-    ? activeSessions.find((session) => session.session_id === detail.sessionId) ?? null
-    : null;
+  const isSecondary = view === 'picker' || view === 'records' || view === 'session' || view === 'turn';
+  const showNavigation = !(layout === 'compact' && isSecondary);
+  const tab: Tab = view === 'settings' ? 'settings' : 'focus';
+  const demoSessionId = focus?.session.session_id ?? null;
 
-  let detailPane: ReactNode;
-  if (detail === null) {
-    detailPane = <DetailPlaceholder kind={section === 'inbox' ? 'turn' : 'session'} />;
-  } else if (detail.type === 'session') {
-    detailPane = selectedSession ? (
-      <SessionDetail
-        session={selectedSession}
+  let content: ReactNode;
+  if (view === 'settings') {
+    content = (
+      <SettingsPage
+        page={settingsPage}
+        mode={isDemo ? 'demo' : 'real'}
+        prefs={prefs}
+        orientation={orientation}
         hostName={hostName}
-        onBack={goBack}
-        onDemoEnd={isDemo ? (result) => handleDemoEnd(detail.sessionId, result) : undefined}
+        host={activeHost}
+        connection={sync.connection}
+        permission={sync.permission}
+        standbySupported={standbyAvailable && !isDemo}
+        onPrefsChange={setPrefs}
+        onStandbyChange={(next) => {
+          void handleStandbyChange(next);
+        }}
+        onOrientationChange={setOrientation}
+        onOpenOrientation={() => setSettingsPage('orientation')}
+        onBackFromOrientation={() => setSettingsPage('root')}
+        onRequestPermission={() => {
+          void sync.requestPermission();
+        }}
+        onResetDemo={resetDemo}
+        onLeaveDemo={leaveDemo}
+        onDisconnect={handleDisconnect}
       />
+    );
+  } else if (view === 'picker') {
+    content = (
+      <SessionPicker
+        sessions={activeSessions}
+        turns={activeTurns}
+        focusId={focusState.sessionId}
+        onSelect={selectFocus}
+        onBack={() => setView('home')}
+      />
+    );
+  } else if (view === 'records') {
+    content = (
+      <RecordsList
+        turns={activeTurns}
+        onSelect={(turnId) => openTurn(turnId, 'records')}
+        onBack={() => setView('home')}
+      />
+    );
+  } else if (view === 'session') {
+    const selected = activeSessions.find((session) => session.session_id === selectedSessionId) ?? null;
+    content = selected ? (
+      <SessionDetail session={selected} hostName={hostName} onBack={() => setView('home')} />
     ) : (
       <div className="detail-pane">
         <header className="detail-header">
-          <button type="button" className="icon-button" onClick={goBack} aria-label="返回列表">
+          <button type="button" className="icon-button" onClick={() => setView('home')} aria-label="返回关注">
             <span aria-hidden="true">‹</span>
           </button>
           <span className="detail-header-label">会话详情</span>
@@ -315,19 +414,19 @@ export default function App() {
         <div className="detail-scroll">
           <div className="detail-inner">
             <h1 className="detail-title">会话已移除</h1>
-            <p className="subtle detail-sub">电脑端已不再保留这个会话，结束记录仍会留在收件箱中。</p>
+            <p className="subtle detail-sub">电脑端已不再保留这个会话，结束记录仍会留在结束记录里。</p>
           </div>
         </div>
       </div>
     );
-  } else {
-    const turn = activeTurns.find((item) => item.event_id === detail.turnId) ?? null;
-    detailPane = turn ? (
-      <TurnDetail turn={turn} hostName={hostName} onBack={goBack} />
+  } else if (view === 'turn') {
+    const turn = activeTurns.find((item) => item.event_id === selectedTurnId) ?? null;
+    content = turn ? (
+      <TurnDetail turn={turn} hostName={hostName} onBack={backFromTurn} />
     ) : (
       <div className="detail-pane">
         <header className="detail-header">
-          <button type="button" className="icon-button" onClick={goBack} aria-label="返回列表">
+          <button type="button" className="icon-button" onClick={backFromTurn} aria-label="返回">
             <span aria-hidden="true">‹</span>
           </button>
           <span className="detail-header-label">结束记录</span>
@@ -335,72 +434,31 @@ export default function App() {
         <div className="detail-scroll">
           <div className="detail-inner">
             <h1 className="detail-title">记录暂不可用</h1>
-            <p className="subtle detail-sub">请回到列表选择另一条结束记录。</p>
+            <p className="subtle detail-sub">回到结束记录里选择另一条。</p>
           </div>
         </div>
       </div>
     );
-  }
-
-  const masterPane = section === 'inbox' ? (
-    <InboxList
-      turns={activeTurns}
-      hostName={hostName}
-      unreadIds={unreadIds}
-      selectedId={detail?.type === 'turn' ? detail.turnId : null}
-      onSelect={(turnId) => openTurn(turnId, 'inbox')}
-      onMarkAllRead={() => markRead(activeTurns.map((turn) => turn.event_id))}
-    />
-  ) : (
-    <SessionList
-      sessions={activeSessions}
-      hostName={hostName}
-      selectedId={detail?.type === 'session' ? detail.sessionId : null}
-      onSelect={openSession}
-      demo={isDemo}
-      connected={isDemo || sync.connection.phase === 'online'}
-    />
-  );
-
-  const settingsPane = (
-    <SettingsPage
-      page={settingsPage}
-      mode={isDemo ? 'demo' : 'real'}
-      prefs={prefs}
-      orientation={orientation}
-      hostName={hostName}
-      host={activeHost}
-      connection={sync.connection}
-      permission={sync.permission}
-      standbySupported={standbyAvailable && !isDemo}
-      onPrefsChange={setPrefs}
-      onStandbyChange={(next) => {
-        void handleStandbyChange(next);
-      }}
-      onOrientationChange={setOrientation}
-      onOpenOrientation={() => setSettingsPage('orientation')}
-      onBackFromOrientation={() => setSettingsPage('root')}
-      onRequestPermission={() => {
-        void sync.requestPermission();
-      }}
-      onResetDemo={resetDemo}
-      onLeaveDemo={leaveDemo}
-      onDisconnect={handleDisconnect}
-    />
-  );
-
-  let content: ReactNode;
-  if (section === 'settings') {
-    content = settingsPane;
-  } else if (layout === 'split') {
-    content = (
-      <div className="split">
-        <div className="split-master">{masterPane}</div>
-        <div className="split-detail">{detailPane}</div>
-      </div>
-    );
   } else {
-    content = detail !== null ? detailPane : masterPane;
+    content = (
+      <FocusHome
+        focus={focus}
+        hostName={hostName}
+        demo={isDemo}
+        connected={isDemo || sync.connection.phase === 'online'}
+        otherRunning={other.running}
+        otherAttention={other.attention}
+        recordCount={activeTurns.length}
+        onPick={() => setView('picker')}
+        onDetail={openSession}
+        onRecord={(turnId) => openTurn(turnId, 'home')}
+        onRecords={() => setView('records')}
+        onAck={clearFocus}
+        onDemoEnd={(result) => {
+          if (demoSessionId) handleDemoEnd(result);
+        }}
+      />
+    );
   }
 
   const showConnectionBanner = !isDemo && sync.connection.phase !== 'online';
@@ -410,9 +468,18 @@ export default function App() {
       ? '与电脑的连接已断开，正在重连'
       : connectionLabel(sync.connection.phase);
 
+  const liveLabel: Record<View, string> = {
+    home: '关注',
+    picker: '选择要关注的会话',
+    records: '结束记录',
+    session: '会话详情',
+    turn: '本轮记录',
+    settings: settingsPage === 'orientation' ? '屏幕方向' : '设置',
+  };
+
   return (
     <div className={`app layout-${layout} orientation-${orientation}`}>
-      {layout !== 'compact' && <Rail section={section} unreadCount={unreadIds.size} onNavigate={navigate} />}
+      {layout !== 'compact' && <Rail tab={tab} onNavigate={navigate} />}
 
       <div className="app-content">
         <main className="main-area">
@@ -426,13 +493,11 @@ export default function App() {
           )}
           {content}
         </main>
-        {layout === 'compact' && showNavigation && (
-          <TabBar section={section} unreadCount={unreadIds.size} onNavigate={navigate} />
-        )}
+        {layout === 'compact' && showNavigation && <TabBar tab={tab} onNavigate={navigate} />}
       </div>
 
       <div className="sr-only" aria-live="polite">
-        {detail ? '正在查看详情' : section === 'inbox' ? '收件箱' : section === 'settings' ? '设置' : '会话'}
+        {liveLabel[view]}
       </div>
       {toast && (
         <div className="toast" role="status">

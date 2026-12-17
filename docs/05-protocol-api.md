@@ -469,12 +469,14 @@ agentbell://pair?v=1&host_id=host_9f3a6c1e2b7d4a80&name=MacBook-Pro&pairing_id=p
 | `sessions` | `host_id`, `session_id`, `title`, `agent`, `origin`, `state`, `turn`, `started_at`, `last_activity_at`, `activity_json`, `parent_session_id` | 最近快照投影；`muted` 单独存本地偏好 |
 | `turns` | `event_id`, `host_id`, `session_id`, `session_title`, `agent`, `turn`, `result`, `occurred_at`, `duration_ms`, `summary`, `seq`, `read_at` | 收件箱与详情；`event_id` 主键 |
 | `notified` | `notification_id`, `notified_at` | 最近 200 个，防重复提醒 |
-| `prefs` | 键值 | 全局开关、静音时段、会话静音、结果类型、后台守候、连接模式、屏幕方向 `screen_orientation`（`system` 默认 / `portrait` / `landscape`，仅本机）、主题（固定深色） |
+| `prefs` | 键值 | 全局开关、静音时段、会话静音、结果类型、专注过滤 `focusedOnly`（默认 `true`，仅本机）、后台守候、连接模式、屏幕方向 `screen_orientation`（`system` 默认 / `portrait` / `landscape`，仅本机）、主题（固定深色） |
 | `pending_snapshot` | `host_id`, `snapshot_id`, `chunk_count`, `received` | 未完成快照；进程重启可丢弃并重拉 |
 
 令牌存于 Android Keystore（加密后）与 iOS Keychain（`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`）。`ble_root` 与令牌同保护级别。
 
 `screen_orientation` 只影响手机端布局与原生方向掩码，不同步到电脑端，也不参与通知资格判断；原生壳层另存一份镜像供首帧读取。屏幕旋转、切换方向偏好或窗口尺寸变化不改变连接、游标、`seq`、去重和配对状态，不产生协议消息，也不触发补齐/同步。
+
+`focusedOnly` 也只在本机生效：开启时仅当前焦点会话（`agentbell.focus.sessionId`）的结束事件可进入通知/App 内横幅资格判断；其他会话的结束仍写入结束记录并参与安静计数，不改变协议字段、游标或去重。
 
 **通知资格（全部满足才提醒）**：
 

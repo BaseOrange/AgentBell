@@ -1,10 +1,12 @@
 # AgentBell 文档
 
-> 状态：v0.3 设计基线 · 2026-12-16  
+> 状态：v0.4 设计基线 · 2026-12-17
 > 首版范围：DSH（DeepSeek Harness）+ Android / iOS  
 > 一句话：Agent 每一轮结束，手机亮一次。
 
-AgentBell 是一款用 Tauri 2 构建的移动端「Agent 会话通知器」。手机通过局域网或低功耗蓝牙直连自己的电脑，显示正在进行的 Agent 会话；当一轮**真正结束**（DSH 的 `turn/end`）且手机在线并允许通知时，由手机生成本地通知。它没有账号、没有云端、没有中继，也不做远程推送。UI 以纯黑 OLED 画布为基线，靠事件驱动更新，不为「一直看着」设计；竖屏用底部 Tab 单栏，横屏/宽窗口按窗口尺寸切换为侧边 Rail 与主从分栏，并允许用户选择跟随系统、竖屏或横屏。
+AgentBell 是一款用 Tauri 2 构建的移动端「Agent 关注器」。手机通过局域网或低功耗蓝牙直连自己的电脑，**一次只关注一个正在进行的 Agent 会话**，回答三个问题：还在进行吗？本轮结束了吗？需不需要我介入？绑定在 DSH 会话窗口内通过「手机连接」二维码完成，无需打开控制台或粘贴链接。它没有账号、没有云端、没有中继，也不做远程推送。UI 以纯黑 OLED 画布为基线，靠事件驱动更新；竖屏单栏、横屏按窗口尺寸自适应，用户可指定跟随系统、竖屏或横屏。
+
+> **v0.4 变更（2026-12-17）**：手机端从多会话信息流改为「专注一个会话」首页（其他会话只在安静计数与结束记录中可见）；默认只对焦点会话的结束发通知；绑定主路径改为 DSH 内「手机连接」二维码弹窗 + 手机扫码，CLI 退为诊断/备用入口。详见 [07](07-focus-and-visual-pairing.md)。
 
 > 后台送达的边界：LAN 进入后台默认断开；Android 在 P0 提供默认关闭的「后台守候（实验性）」前台服务，用户开启后只保持进入后台前已建立的本地连接（本轮为 LAN WSS，后续 BLE），不新开扫描或重连；iOS 由系统调度蓝牙后台。产品不承诺随时送达。
 
@@ -20,8 +22,11 @@ AgentBell 是一款用 Tauri 2 构建的移动端「Agent 会话通知器」。�
 | [04-dsh-adapter.md](04-dsh-adapter.md) | DSH 事件契约、结束判定、投影与摘要、插件/linkd 分工、M1 待验证项 | DSH 适配器研发、测试 |
 | [05-protocol-api.md](05-protocol-api.md) | 配对（SPAKE2 / BLE）、LAN WSS、BLE GATT、事件日志与快照、同步与确认、通知规则、错误码 | 移动端、连接器研发 |
 | [06-test-plan-roadmap.md](06-test-plan-roadmap.md) | 测试矩阵、发布门槛、里程碑、后续 Agent 适配路线与风险 | 全体 |
+| [07-focus-and-visual-pairing.md](07-focus-and-visual-pairing.md) | v0.4 专注会话、结束结论、扫码绑定与 DSH 内「手机连接」可视化入口 | 产品、设计、研发、测试 |
 
 UI 视觉稿：[assets/ui-mockup.svg](assets/ui-mockup.svg)（v0.3，四屏竖屏基线；[PNG 预览](assets/ui-mockup.png)）；横竖屏适配与方向设置见 [assets/ui-mockup-orientation.svg](assets/ui-mockup-orientation.svg)（[PNG 预览](assets/ui-mockup-orientation.png)）。
+
+v0.4 专注模式实机走查截图：[专注首页](assets/ui-focus-home.png) · [扫码欢迎页](assets/ui-focus-pairing.png) · [选择关注会话](assets/ui-focus-picker.png)。
 
 ## 设计基线速览
 
@@ -40,6 +45,9 @@ UI 视觉稿：[assets/ui-mockup.svg](assets/ui-mockup.svg)（v0.3，四屏竖�
 | 隐私默认值 | 手机只收会话元数据与结束记录；助手摘要默认不离开电脑，开启后也只放在 App 内，不进入通知正文；通知只含结果、会话名、耗时 | [01](01-requirements.md)、[04](04-dsh-adapter.md)、[05](05-protocol-api.md) |
 | 平台基线 | 手机：Android 8.0（API 26）+、iOS 16+；电脑：macOS / Ubuntu / Windows（Windows 的 BLE 外设能力待 M1 验证） | [02](02-architecture.md) |
 | 版本路线 | P0：DSH + Android/iOS 闭环；P1：通知快捷动作与体验优化；P2：Qoder、Workbuddy、opencode、Claude Code、Codex 逐个验证后接入 | [06 §8](06-test-plan-roadmap.md) |
+| 专注模式 | 手机首屏只有一个焦点会话：状态、结论、最多两个动作；首次优先建议进行中的会话，空闲/已完成会话不自动抢占焦点；焦点会话消失自动改选 | [07 §2](07-focus-and-visual-pairing.md) |
+| 专注通知 | 默认「只关注焦点会话」（`focusedOnly=true`）：仅焦点会话本轮结束时提醒；其他会话结果只进入安静计数与结束记录 | [07 §2.3](07-focus-and-visual-pairing.md)、[05 §6](05-protocol-api.md) |
+| 可视化绑定 | DSH 会话窗口右上角「手机连接」→ 弹出二维码与倒计时、连接信息、已绑定手机列表（刷新/解除绑定）；手机主路径为扫码，粘贴链接为折叠备选 | [07 §3–4](07-focus-and-visual-pairing.md)、[04](04-dsh-adapter.md) |
 
 ## 建议阅读路径
 

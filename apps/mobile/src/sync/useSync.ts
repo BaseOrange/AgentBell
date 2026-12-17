@@ -141,9 +141,17 @@ export interface SyncApi {
  * Owns the phone-side LAN client and its persistence. M2 keeps the paired
  * account in local storage; release builds move the token to Keychain/Keystore.
  */
-export function useSync({ prefs }: { prefs: NotifyPrefs }): SyncApi {
+export function useSync({
+  prefs,
+  focusSessionId,
+}: {
+  prefs: NotifyPrefs;
+  focusSessionId: string | null;
+}): SyncApi {
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
+  const focusSessionIdRef = useRef<string | null>(focusSessionId);
+  focusSessionIdRef.current = focusSessionId;
 
   const bootRef = useRef<BootState | null>(null);
   if (bootRef.current === null) bootRef.current = loadBoot();
@@ -215,11 +223,14 @@ export function useSync({ prefs }: { prefs: NotifyPrefs }): SyncApi {
       const activeAccount = activeClient?.account;
       const saved = activeAccount?.host;
       if (!activeClient || !saved) return;
+      const currentPrefs = prefsRef.current;
+      // Focus mode: other sessions stay silent in the notification tray. Their
+      // records are still synced and available under "结束记录".
+      if (currentPrefs.focusedOnly && focusSessionIdRef.current !== record.session_id) return;
       const granted = await readNotificationPermission();
       if (!active) return;
       permissionRef.current = granted;
       setPermission(granted);
-      const currentPrefs = prefsRef.current;
       const verdict = evaluateNotification({
         result: record.result,
         foreground: document.visibilityState === 'visible',

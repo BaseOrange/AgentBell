@@ -29,6 +29,16 @@ export function IconSessions(props: IconProps) {
   );
 }
 
+/** Focus mode: one quiet target, not a feed. */
+export function IconFocus(props: IconProps) {
+  return (
+    <Base {...props}>
+      <circle cx="12" cy="12" r="7.5" />
+      <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none" />
+    </Base>
+  );
+}
+
 export function IconInbox(props: IconProps) {
   return (
     <Base {...props}>

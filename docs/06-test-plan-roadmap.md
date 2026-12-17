@@ -347,4 +347,28 @@ DSH 契约：D-01 ~ D-10 逐项结论（版本 0.3.0-rc.2）
 | 手机端 | Tauri 2 + React + TS + Vite 工程；纯黑 Quiet Signal 界面（会话 / 收件箱 / 设置 / 配对）；compact / short / split 三档布局与空间方向设置；提醒偏好、通知文案与演示数据；Tauri 通知桥、方向设置命令、Android/iOS 工程所需配置与图标集 | Web 端 `tsc`、Vite 生产构建、6 项模型测试通过；Chrome 390×844、844×390、667×375 渲染走查；`cargo check` 通过 |
 | 尚未接线 | 手机端真实 LAN/BLE 配对与同步、本地数据库、系统通知原生投递（目前仅演示数据触发 Tauri/Web 通知）、Android 前台服务、iOS 后台 BLE、原生方向锁定 | 见 06 §8.2 M2；当前只能做界面预览与逻辑验证 |
 
-**验证环境备注**：本机为 macOS，Node 24 + pnpm 11、Rust 1.98；未安装完整 Xcode 与 Android SDK，因此 Android APK / iOS 包的构建与真机验证尚未执行。`cargo check` 需要把 `CARGO_HOME` 指向可写目录（如 `/tmp/agentbell-cargo-home`）。
+**验证环境备注**：本机为 macOS，Node 24 + pnpm 11、Rust 1.98；Android 构建使用 `/tmp/android-sdk`（platform 37、build-tools 37、NDK 27.2.12479018）与 JDK 17，`CARGO_HOME`/`GRADLE_USER_HOME`/`ANDROID_USER_HOME` 指向 `/tmp/agentbell-*` 可写目录。iOS 包仍需完整 Xcode。
+
+## 13. v0.4 专注模式与可视化绑定（2026-12-17）
+
+对应需求 [07](07-focus-and-visual-pairing.md) 与 01 FR-01-11～17、FR-03-11、FR-04-01/03/08/09/12。
+
+| 用例 | 场景 | 期望 | 自动化/验证 |
+|---|---|---|---|
+| T-FOCUS-01 | 首次进入无焦点、有多个进行中会话 | 只自动选一个进行中会话；首页无信息流；焦点为一个会话 | 模型测试 `pickSuggestedSession`；手机端 UI |
+| T-FOCUS-02 | 焦点 running → 完成/失败/中止/等待输入/出错 | 首页状态、结论、颜色语义与「是否需介入」一致；最多两个动作 | 模型测试 `focusSnapshot` + 演示模式走查 |
+| T-FOCUS-03 | `focusedOnly=true`，非焦点会话结束 | 不触发系统通知/横幅，只增加安静计数与结束记录 | 手机端专注过滤逻辑与演示走查 |
+| T-FOCUS-04 | 焦点会话消失、切换焦点 | 自动改选/立即更新；旧会话结果不补发通知 | 手机端 UI 检查 |
+| T-FOCUS-05 | 运行/需要处理/已完成/空态 | 除运行中状态点外无循环动画；无横向溢出；390×844 可读 | 截图走查 |
+| T-PAIR-UI-01 | DSH 会话窗口点击「手机连接」 | 弹窗显示二维码、倒计时、电脑名、地址、证书短指纹 | bundle 重新加载后真机/桌面验证 |
+| T-PAIR-UI-02 | 手机扫描弹窗二维码 | 自动进入确认页；确认后配对成功；欢迎页不要求控制台操作 | Android 真机 + 弹窗 |
+| T-PAIR-UI-03 | 刷新二维码、过期、设备离线/在线、二次确认解除绑定 | 二维码更新；过期块与刷新按钮可见；设备状态正确；解除后立即从列表消失 | 桌面弹窗检查 |
+| T-PAIR-UI-04 | 同源 API 安全 | 响应不含 secret；`no-store`；设备列表不含吊销设备；非法 JSON 400 | 接口/代码审查 |
+
+**当前验证记录（v0.4 已构建）**：
+
+- 全量测试：protocol 14、mobile 18（含新增焦点辅助函数）、linkd 17、connector 24 全部通过；全量 `typecheck`、`build` 通过。
+- CDP 390×844 走查：欢迎页、演示专注首页、选择会话、结束记录、查看本轮，无横向溢出；截图见 [assets/ui-focus-home.png](assets/ui-focus-home.png)、[assets/ui-focus-pairing.png](assets/ui-focus-pairing.png)、[assets/ui-focus-picker.png](assets/ui-focus-picker.png)。
+- DSH 可视化绑定：bundle 已构建（含 Host 路由与 `client.js`），隔离 HTTP 冒烟验证 `/overview` 返回 200/no-store、二维码 GIF、无 secret，`refresh` 换新邀请，非法 `revoke` 返回 400；运行中的 DSH Host 尚未重新加载 bundle（`/agentbell/api/overview` 仍 404），因此 T-PAIR-UI-01～03 仍待真实环境验证。
+- Android APK：debug 构建成功，arm64-v8a，含 `INTERNET`、`CAMERA`、`POST_NOTIFICATIONS` 权限；v2 签名校验通过。iOS 侧已在 `Info.ios.plist` 声明相机与本地网络用途，待 Xcode 工程构建验证。
+- 未在真机上实测相机扫码、后台通知与耗电；上一版 APK 的 LAN/BLE 真机验证记录保留在第 12 节。

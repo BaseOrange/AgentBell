@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSCameraUsageDescription</key>
+  <string>用于扫描电脑上 AgentBell 的配对二维码。</string>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>用于在同一局域网内连接你的电脑，同步 Agent 会话状态。</string>
+</dict>
+</plist>

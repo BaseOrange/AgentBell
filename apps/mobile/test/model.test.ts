@@ -5,8 +5,11 @@ import {
   createDemoData,
   endDemoTurn,
   formatDuration,
+  focusSnapshot,
   layoutMode,
   notificationCopy,
+  otherSessionSummary,
+  pickSuggestedSession,
   shouldNotify,
 } from '../src/model.ts';
 
@@ -27,6 +30,7 @@ test('default notification preference only enables completed and failed', () => 
     failed: true,
     cancelled: false,
     aborted: false,
+    focusedOnly: true,
     backgroundStandby: false,
   });
   for (const result of ['completed', 'failed', 'cancelled', 'aborted'] as const) {
@@ -106,4 +110,34 @@ test('endDemoTurn refuses non-running or malformed sessions', () => {
   assert.equal(unchanged.sessions, data.sessions);
   const missing = endDemoTurn(data.sessions, 'missing', 'completed', now);
   assert.equal(missing.record, null);
+});
+
+test('focus suggestion prefers running work and never auto-focuses idle sessions', () => {
+  const data = createDemoData(Date.parse('2026-12-16T10:00:00.000Z'));
+  const base = data.sessions[0];
+  assert.ok(base);
+  const running = { ...base, session_id: 'running', state: 'running' as const, last_activity_at: '2026-12-16T09:00:00.000Z' };
+  const waiting = {
+    ...base,
+    session_id: 'waiting',
+    state: 'waiting_input' as const,
+    last_activity_at: '2026-12-16T09:59:00.000Z',
+  };
+  const idle = { ...base, session_id: 'idle', state: 'idle' as const };
+  assert.equal(pickSuggestedSession([idle, waiting, running]), 'running');
+  assert.equal(pickSuggestedSession([idle]), null);
+  assert.deepEqual(otherSessionSummary([running, waiting, idle], 'running'), { running: 0, attention: 1 });
+});
+
+test('focus snapshot separates a running turn from an ended turn needing attention', () => {
+  const data = createDemoData(Date.parse('2026-12-16T10:00:00.000Z'));
+  const running = data.sessions.find((session) => session.state === 'running');
+  assert.ok(running);
+  assert.equal(focusSnapshot(running, data.turns).needsAttention, false);
+  const failed = data.turns.find((turn) => turn.result === 'failed');
+  assert.ok(failed);
+  const idleSession = { ...running, session_id: failed.session_id, state: 'idle' as const };
+  const snap = focusSnapshot(idleSession, [failed]);
+  assert.equal(snap.status, 'ended');
+  assert.equal(snap.needsAttention, true);
 });

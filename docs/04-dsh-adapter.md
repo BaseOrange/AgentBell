@@ -1,6 +1,6 @@
 # 04 · DSH 适配器设计
 
-> 版本：v0.3 · 2026-12-16  
+> 版本：v0.4 · 2026-12-17
 > 适用：DSH（DeepSeek Harness）`0.3.0-rc.2` 只读实测接口；DSH 处于 RC 阶段，以契约测试锁版本  
 > 关联：[需求](01-requirements.md) · [架构](02-architecture.md) · [协议](05-protocol-api.md)
 
@@ -79,7 +79,7 @@
 - 每台配对手机一条独立 256 bit 设备令牌，电脑只保存加盐哈希及 BLE 根密钥材料；令牌明文只在配对成功时交给手机一次（见 [05 §4](05-protocol-api.md)）。
 - 修改 `shareSummary` 或 `notifyOnAborted` 后，linkd 更新本地设置，并通过 `policy.updated` 增量通知在线手机；`shareSummary` 关闭时同时清除电脑快照与事件日志中已有摘要，手机收到后清空对应摘要（协议见 [05 §5.6](05-protocol-api.md)）。
 
-### 3.2 配对与命令行（M1 基线）
+### 3.2 配对与命令行（M1 基线，v0.4 起作为诊断/备用入口）
 
 - `agentbell-dsh pair`：启动或连接 linkd，创建 5 分钟、一次性的配对会话；终端打印二维码（`agentbell://pair?...`，含 LAN 地址/证书指纹与 BLE 开关）与 8 位手动码。关闭终端窗口不会结束配对，等待手机在有效期内认领。
 - SSH 或窄终端无法完整显示二维码时，打印高亮的手动码与配对页面地址；手动码走 SPAKE2，不把配对 secret 暴露在局域网明文里。
@@ -87,7 +87,16 @@
 - `agentbell-dsh doctor`：检查 DSH 版本、插件订阅是否加载、IPC 连通性、本机事件日志可写、证书与 BLE 外设可用性、端口占用；输出不含令牌与摘要。
 - `agentbell-dsh devices`：列出已配对设备（名称、平台、配对时间、最后确认游标），不输出令牌与配对材料。
 - `agentbell-dsh unpair <device_id|--all>`：由电脑侧清除该设备的记录、令牌哈希、游标与配对材料，并立即关闭其在线连接（LAN Close `4003` / BLE 断开，手机按 `TOKEN_REVOKED` 清除本机令牌与游标）；不删除 DSH 数据。
-- 若 M1 验证 `ctx.commands` 能安全承载交互，再增加 DSH 内 `/agentbell pair` 快捷入口；配对协议不变。
+- 若 M1 验证 `ctx.commands` 能安全承载交互，再增加 DSH 内 `/agentbell pair` 快捷入口；配对协议不变。**v0.4 已改用下方 3.3 的可视化入口作为主路径。**
+
+### 3.3 可视化「手机连接」（v0.4 主路径）
+
+- **入口**：DSH 会话窗口右上角工具栏，client 通过 `conversation.session.header.utilities` slot 注册 `id: agentbell-connect`、`order: 35`、`label: AgentBell 手机连接` 的按钮；点击弹出同源模态框。
+- **同源 API**：Host 通过 `ctx.webServer.register({ kind: 'exact', path, handler })` 注册 `/agentbell/api/overview`（GET）、`/agentbell/api/refresh`（POST）、`/agentbell/api/revoke`（POST）。接口只返回主机名/ID、配对窗口公开信息、由 `qrcode-generator` 生成的二维码 data URL 与已绑定设备列表；**不返回 pairing secret**，请求体上限 4 KiB，响应 `cache-control: no-store`。
+- **配对窗口**：弹窗打开/刷新时复用尚未过期的 pending pairing（留 2.5 s 安全余量），否则调用 linkd IPC `pair.create` 新开 5 分钟窗口；弹窗展示倒计时、电脑名、局域网地址与证书短指纹。
+- **设备管理**：设备列表来自 linkd IPC `devices` 与 status.online；`revoke` 调用 `unpair`（设备记录软删除，旧令牌立即失效并断开在线连接），需二次点击确认；列表隐藏已吊销设备。
+- **错误与降级**：linkd 未就绪时显示可重试的中文提示；配对窗口创建失败时保留主机信息并显示 `invite_error`；不输出堆栈、内部路径或密钥。
+- **加载边界**：bundle 同时包含 Host 入口（`index.js`）与浏览器模块 `client.js`（`window.__ModuleLoader__.load`）；新路由与按钮需 DSH 重新加载该 bundle 后生效。未加载时不影响已配对手机继续同步。
 
 ## 4. 会话投影
 

@@ -1,10 +1,11 @@
 # AgentBell
 
-**Agent 每一轮结束，手机亮一次。** 一款用 Tauri 2 构建的 Agent 会话通知器：在手机上查看正在进行的 DSH 会话，在本轮真正结束时收到由手机本地生成的通知。
+**只关注一个 Agent 会话，本轮结束手机亮一次。** 一款用 Tauri 2 构建的 Agent 会话专注与提醒器：手机首屏只回答「还在进行吗 / 本轮结束了吗 / 需不需要我介入」；聚焦会话结束时由手机本地生成通知。绑定在 DSH 会话窗口右上角 AgentBell「手机连接」里扫码完成，无需打开控制台。
 
-当前仓库已跑通 **M1 + M2 LAN 垂直切片**：协议、linkd、DSH 连接器 / CLI 与手机端真实 LAN 配对、WSS 同步、会话 / 收件箱、通知回调已经接通；DSH Desktop 真实宿主已加载本地 bundle，Android debug APK 已在 MEIZU 21 真机上完成 LAN 配对与同步实测。Android「后台守候（实验性）」前台服务已接入设置、构建与测试，锁屏真机送达与耗电待复测。手机端同时保留演示数据入口。BLE、本地 SQLite 与 iOS 构建仍待后续里程碑。
+当前仓库已跑通 **M1 + M2 LAN 垂直切片**：协议、linkd、DSH 连接器 / CLI 与手机端真实 LAN 配对、WSS 同步、通知回调已经接通；DSH Desktop 真实宿主已加载本地 bundle，Android debug APK 已在 MEIZU 21 真机上完成 LAN 配对与同步实测。**v0.4** 把手机端改为专注一个会话的安静首页与扫码绑定，并在 DSH 会话窗口增加「手机连接」二维码与设备管理弹窗。Android「后台守候（实验性）」前台服务已接入设置、构建与测试，锁屏真机送达与耗电待复测。手机端同时保留演示数据入口。BLE、本地 SQLite 与 iOS 构建仍待后续里程碑。
 
-- 设计文档：[docs/README.md](docs/README.md)（需求、架构、UI/UX、适配器、协议、测试与路线图，v0.3）
+- 设计文档：[docs/README.md](docs/README.md)（需求、架构、UI/UX、适配器、协议、测试与路线图，v0.4）
+- v0.4 变更：[专注模式与可视化绑定](docs/07-focus-and-visual-pairing.md)
 - 视觉稿：[四屏竖屏基线](docs/assets/ui-mockup.svg) · [横竖屏与方向设置](docs/assets/ui-mockup-orientation.svg)
 - 里程碑进度与未接线项：[docs/06-test-plan-roadmap.md §12](docs/06-test-plan-roadmap.md)
 
@@ -31,16 +32,23 @@ pnpm --filter @agentbell/mobile dev   # 浏览器预览 http://localhost:1420
 CARGO_HOME=/tmp/agentbell-cargo-home cargo test --manifest-path apps/mobile/src-tauri/Cargo.toml
 ```
 
-手机端预览支持键盘与鼠标操作：在配对页选择“先用演示数据预览”，或在浏览器控制台执行 `localStorage.setItem('agentbell.paired', 'true')` 后刷新。窗口宽度 ≥720 且高度 ≥320 时显示侧边 Rail + 主从分栏；宽 <720 且高 <560 时显示 Rail + 单栏（横屏短窗）；其余为底部三 Tab 的竖屏布局。设置 → 显示 → 屏幕方向可切换跟随系统 / 竖屏 / 横屏；浏览器里该设置只影响状态样式，真机上的方向锁定由原生壳层接入。
+手机端预览支持键盘与鼠标操作：在配对页选择“先用演示数据预览”。首页只关注一个会话，底部导航为「关注 / 设置」；点「选择要关注的会话」才会看到其他会话。宽窗口仍使用左侧 Rail + 单栏，次级页面（选择会话、结束记录、本轮详情、设置）按 compact / short / split 规则适配。设置 → 显示 → 屏幕方向可切换跟随系统 / 竖屏 / 横屏；浏览器里该设置只影响布局，真机上的方向锁定由原生壳层接入。
 
-### M2 LAN 配对预览
+### 可视化配对（v0.4 主路径）
+
+1. 重新加载 DSH 中的 `@agentbell/dsh-bundle`（bundle 同时提供 Host 路由与浏览器模块）。
+2. 在任意 DSH 会话窗口右上角点击 **手机连接**，打开二维码弹窗。
+3. 手机 App 点 **连接电脑** → **扫码连接**，扫描弹窗二维码并确认。
+4. 弹窗中可刷新二维码、查看已绑定手机在线状态并解除绑定。
+
+CLI 保留为诊断与备用入口：
 
 ```bash
 node connectors/dsh/bin/agentbell-dsh.mjs pair   # 启动 linkd 并打印 5 分钟有效的配对链接
 pnpm --filter @agentbell/mobile tauri dev         # 在 Tauri 壳层中打开手机端界面
 ```
 
-在 Tauri 壳层中粘贴配对链接，核对电脑名称、LAN 地址与证书指纹后确认连接。配对与同步走 TLS 1.3 固定证书指纹 + WSS，邀请中的 LAN 地址需能被手机访问；浏览器独立预览没有 Tauri 传输命令，只用于布局与演示模式走查。当前邀请通过手动粘贴 `agentbell://pair?...` 链接或 `--json` 输出传递，二维码扫描与 BLE 尚未接入。
+手机扫码后自动进入确认页，核对电脑名称、LAN 地址与证书指纹后确认连接。配对与同步走 TLS 1.3 固定证书指纹 + WSS，邀请中的 LAN 地址需能被手机访问；相机不可用时可拍照/选择二维码图片，粘贴 `agentbell://pair?...` 链接折叠为备选。浏览器独立预览没有 Tauri 传输命令，只用于布局与演示模式走查。BLE 尚未接入。
 
 ### DSH 连接器 CLI
 
@@ -78,6 +86,7 @@ pnpm --filter @agentbell/mobile tauri ios dev
 ```
 
 - `src-tauri` 包含 `set_screen_orientation` 命令、通知插件权限与 `tauri.conf.json`；本地 Tauri 插件 `tauri-plugin-standby` 提供 Android 后台守候前台服务（`specialUse`、低干扰常驻通知、`start` / `stop` / `isRunning` 命令与划掉任务时清理）。
+- 扫码需要相机权限：`apps/mobile/scripts/prepare-android.mjs` 在 Android 构建前为生成的 `AndroidManifest.xml` 补齐 `CAMERA` / `POST_NOTIFICATIONS`（`gen/` 不入库），iOS 用途说明在 `src-tauri/Info.ios.plist`。
 - Android 构建使用临时 SDK / NDK（`ANDROID_HOME`、`NDK_HOME`、`JAVA_HOME`）；debug APK 位于 `apps/mobile/src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk`（`gen/` 目录不入库）。本轮已在 Android 16 / API 36 的 MEIZU 21 上完成 LAN 配对与同步真机验证；iOS 包尚未构建。
 - 若 `cargo` 需要可写的依赖缓存目录，可执行 `CARGO_HOME=/tmp/agentbell-cargo-home cargo check`（在 `apps/mobile/src-tauri` 下）。
 

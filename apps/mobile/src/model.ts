@@ -12,6 +12,8 @@ export interface NotifyPrefs {
   failed: boolean;
   cancelled: boolean;
   aborted: boolean;
+  /** Only the session currently followed on the phone may notify. */
+  focusedOnly: boolean;
   /** Android experimental foreground service that keeps the LAN client alive. */
   backgroundStandby: boolean;
 }
@@ -30,6 +32,7 @@ export const DEFAULT_NOTIFY_PREFS: NotifyPrefs = {
   failed: true,
   cancelled: false,
   aborted: false,
+  focusedOnly: true,
   backgroundStandby: false,
 };
 
@@ -298,4 +301,97 @@ export function sortSessions(sessions: SessionView[]): SessionView[] {
     if (stateDiff !== 0) return stateDiff;
     return Date.parse(b.last_activity_at) - Date.parse(a.last_activity_at);
   });
+}
+
+export type FocusStatus = 'running' | 'needs_input' | 'error' | 'ended' | 'idle';
+
+export interface FocusSnapshot {
+  session: SessionView;
+  status: FocusStatus;
+  /** Latest ended turn for this session, when one exists. */
+  record: TurnRecord | null;
+  /** True when the agent is blocked or stopped on an error. */
+  needsAttention: boolean;
+}
+
+/** Newest ending record first; records without a valid time sort last. */
+export function sortTurns(turns: TurnRecord[]): TurnRecord[] {
+  return [...turns].sort((a, b) => {
+    const diff = Date.parse(b.occurred_at) - Date.parse(a.occurred_at);
+    return Number.isFinite(diff) && diff !== 0 ? diff : 0;
+  });
+}
+
+export function latestTurnForSession(turns: TurnRecord[], sessionId: string): TurnRecord | null {
+  let latest: TurnRecord | null = null;
+  let latestMs = Number.NEGATIVE_INFINITY;
+  for (const turn of turns) {
+    if (turn.session_id !== sessionId) continue;
+    const ms = Date.parse(turn.occurred_at);
+    if (latest === null || (Number.isFinite(ms) && ms > latestMs)) {
+      latest = turn;
+      latestMs = Number.isFinite(ms) ? ms : latestMs;
+    }
+  }
+  return latest;
+}
+
+/**
+ * One followable session -> one calm answer: still working, needs you, or ended.
+ * Session state wins over an older ending record.
+ */
+export function focusSnapshot(session: SessionView, turns: TurnRecord[]): FocusSnapshot {
+  const record = latestTurnForSession(turns, session.session_id);
+  if (session.state === 'running') return { session, status: 'running', record, needsAttention: false };
+  if (session.state === 'waiting_input') {
+    return { session, status: 'needs_input', record, needsAttention: true };
+  }
+  if (session.state === 'error') return { session, status: 'error', record, needsAttention: true };
+  if (record) {
+    return {
+      session,
+      status: 'ended',
+      record,
+      needsAttention: record.result === 'failed' || record.result === 'aborted',
+    };
+  }
+  return { session, status: 'idle', record: null, needsAttention: false };
+}
+
+/**
+ * First-run suggestion: prefer something that is still working, then something
+ * blocked or errored. Idle or already-ended sessions never auto-attract focus.
+ */
+export function pickSuggestedSession(sessions: SessionView[]): string | null {
+  const active = sessions.filter(
+    (session) =>
+      session.state === 'running' || session.state === 'waiting_input' || session.state === 'error',
+  );
+  if (active.length === 0) return null;
+  const priority: Record<SessionView['state'], number> = {
+    running: 0,
+    waiting_input: 1,
+    error: 2,
+    idle: 3,
+  };
+  active.sort((a, b) => {
+    const stateDiff = priority[a.state] - priority[b.state];
+    if (stateDiff !== 0) return stateDiff;
+    return Date.parse(b.last_activity_at) - Date.parse(a.last_activity_at);
+  });
+  return active[0].session_id;
+}
+
+export function otherSessionSummary(
+  sessions: SessionView[],
+  focusSessionId: string | null,
+): { running: number; attention: number } {
+  let running = 0;
+  let attention = 0;
+  for (const session of sessions) {
+    if (session.session_id === focusSessionId) continue;
+    if (session.state === 'running') running += 1;
+    else if (session.state === 'waiting_input' || session.state === 'error') attention += 1;
+  }
+  return { running, attention };
 }

@@ -186,7 +186,7 @@ export function SettingsPage({
               <div className="setting-row">
                 <span className="setting-copy">
                   <span className="setting-label">系统通知权限</span>
-                  <span className="setting-desc">未授权时，本轮结束只更新收件箱</span>
+                  <span className="setting-desc">未授权时，本轮结束只更新关注页与结束记录</span>
                 </span>
                 <button
                   type="button"
@@ -197,6 +197,12 @@ export function SettingsPage({
                   {permission === true ? '已允许' : permission === null ? '检查权限' : '开启'}
                 </button>
               </div>
+              <Toggle
+                checked={prefs.focusedOnly}
+                label="只提醒关注的会话"
+                description="其余会话结束时保持安静；记录仍会保留在「结束记录」里"
+                onChange={set('focusedOnly')}
+              />
               {standbySupported && (
                 <Toggle
                   checked={prefs.backgroundStandby}
@@ -232,7 +238,7 @@ export function SettingsPage({
             </div>
             <p className="helper-line">
               <IconLock width={16} height={16} />
-              通知只显示会话名、结果与用时；摘要留在收件箱。
+              通知只显示会话名、结果与用时；摘要只在结束记录详情里显示。
             </p>
           </section>
 

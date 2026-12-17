@@ -4,6 +4,7 @@ import { ipcCall } from './ipc.ts';
 import { loadConfig, resolveDataDir, socketPath } from './config.ts';
 import { ensureDaemon, stopDaemon } from './host.ts';
 import { DshBridge, type DshBridgeOptions } from './bridge.ts';
+import { registerPairingUi } from './pairing-ui.ts';
 import type {
   DshSessionEvent,
   DshSessionHeader,
@@ -11,6 +12,16 @@ import type {
 } from './reducer.ts';
 
 export const name = 'agentbell-dsh';
+/** The in-DSH pairing dialog needs DSH's local Web carrier. */
+export const inject = ['webServer'] as const;
+
+export interface DshWebServerLike {
+  register(route: {
+    kind: 'exact';
+    path: string;
+    handler: (request: import('node:http').IncomingMessage, response: import('node:http').ServerResponse) => void | Promise<void>;
+  }): () => void;
+}
 
 export interface DshPluginConfig {
   /** Overrides AGENTBELL_HOME / ~/.agentbell; useful for profiles with isolated data. */
@@ -25,6 +36,8 @@ export interface DshPluginContext {
   on(event: string, listener: (...args: unknown[]) => void): unknown;
   effect?(callback: () => void | (() => void)): unknown;
   get?<T = unknown>(name: string): T | undefined;
+  /** DSH local Web carrier; injected for the "手机连接" dialog routes. */
+  webServer?: DshWebServerLike;
   sessions?: {
     list?(): unknown[];
   };
@@ -342,6 +355,11 @@ export function apply(ctx: DshPluginContext, config: DshPluginConfig = {}): void
 
   const start = (): (() => void) => {
     register(ctx, dispatch, log, disposers);
+    try {
+      disposers.push(registerPairingUi(ctx, { dataDir, autoStart, log }));
+    } catch (error) {
+      log(`pairing UI registration failed (${error instanceof Error ? error.message : String(error)})`);
+    }
     void connect();
     return () => {
       disposed = true;
