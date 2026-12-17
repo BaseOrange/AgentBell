@@ -1,6 +1,7 @@
 package app.agentbell.mobile.standby
 
 import android.app.Activity
+import android.view.WindowManager
 import app.tauri.annotation.Command
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
@@ -34,5 +35,22 @@ class StandbyPlugin(private val activity: Activity) : Plugin(activity) {
         val result = JSObject()
         result.put("running", StandbyService.running)
         invoke.resolve(result)
+    }
+
+    @Command
+    fun setKeepAwake(invoke: Invoke) {
+        val enabled = invoke.getArgs().getBoolean("enabled", false)
+        activity.runOnUiThread {
+            try {
+                if (enabled) {
+                    activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                } else {
+                    activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+                invoke.resolve()
+            } catch (error: Exception) {
+                invoke.reject(error.message ?: "set keep awake failed")
+            }
+        }
     }
 }

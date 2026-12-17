@@ -109,6 +109,7 @@ export function SettingsPage({
   connection,
   permission,
   standbySupported,
+  screenAwakeSupported,
   onPrefsChange,
   onStandbyChange,
   onOrientationChange,
@@ -128,6 +129,7 @@ export function SettingsPage({
   connection: ConnectionState;
   permission: boolean | null;
   standbySupported: boolean;
+  screenAwakeSupported: boolean;
   onPrefsChange: (next: NotifyPrefs) => void;
   onStandbyChange: (next: boolean) => void;
   onOrientationChange: (next: ScreenOrientation) => void;
@@ -229,6 +231,14 @@ export function SettingsPage({
               显示
             </h2>
             <div className="settings-card">
+              {screenAwakeSupported && (
+                <Toggle
+                  checked={prefs.keepScreenOn}
+                  label="保持屏幕常亮"
+                  description="仅 AgentBell 在前台亮屏时生效；锁屏或切到后台后按系统设置息屏"
+                  onChange={set('keepScreenOn')}
+                />
+              )}
               <button type="button" className="setting-row setting-button" onClick={onOpenOrientation}>
                 <span className="setting-row-icon">
                   <IconOrientation width={20} height={20} />

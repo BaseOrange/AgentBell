@@ -305,7 +305,7 @@ snapshot.end   { snapshot_id, digest }
 手机在 `model.ts` / `useSync.ts` 维护：
 
 - 账号快照（当前 localStorage）：`device_id`、`token`、`host { host, endpoint, policy, cursor, sessions, turns, notified, paired_at }`。
-- 本机偏好：`completed`、`attention`、`backgroundStandby`（`NotifyPrefs`），默认为 `{ completed: true, attention: true, backgroundStandby: false }`（后台守候仅 Android 可开）。
+- 本机偏好：`completed`、`attention`、`backgroundStandby`、`keepScreenOn`（`NotifyPrefs`），默认为 `{ completed: true, attention: true, backgroundStandby: false, keepScreenOn: true }`（后台守候仅 Android 可开且默认关；屏幕常亮仅 Android 前台生效且默认开，可关闭；不申请 `WAKE_LOCK`）。
 - 其他本机状态：屏幕方向偏好、通知权限状态。
 
 ### 6.1 通知文案（固定两结局 + 会话标题）

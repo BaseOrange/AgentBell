@@ -4330,6 +4330,120 @@ import { join as join2, resolve as resolve3 } from "node:path";
 
 // src/reducer.ts
 init_src();
+
+// src/brands.ts
+function brandFromModel(provider, model) {
+  return matchBrand(modelText(model), MODEL_BRANDS) ?? matchBrand(providerText(provider), PROVIDER_BRANDS);
+}
+function scalarText(value) {
+  if (typeof value === "string") return value.trim().toLowerCase();
+  if (value && typeof value === "object") {
+    const record = value;
+    if (typeof record.id === "string") return record.id.trim().toLowerCase();
+    if (typeof record.model === "string") return record.model.trim().toLowerCase();
+    if (typeof record.provider === "string") return record.provider.trim().toLowerCase();
+    if (typeof record.name === "string") return record.name.trim().toLowerCase();
+  }
+  return "";
+}
+function modelText(value) {
+  return scalarText(value).slice(0, 200);
+}
+function providerText(value) {
+  return scalarText(value).slice(0, 200);
+}
+function matchBrand(text, rules) {
+  if (!text) return null;
+  for (const [pattern, brand] of rules) {
+    if (pattern.test(text)) return brand;
+  }
+  return null;
+}
+var MODEL_BRANDS = [
+  [/claude[-_ ]?code/, "claude-code"],
+  [/claude|anthropic/, "claude"],
+  [/codex/, "codex"],
+  [/(?:^|[^a-z0-9])(?:gpt|chatgpt|openai)(?:$|[^a-z0-9])|openai\/|(?:^|[^a-z0-9])o[1-9](?:$|[^a-z0-9])/, "openai"],
+  [/deepseek/, "deepseek"],
+  [/kimi|moonshot/, "kimi"],
+  [/glm|chatglm|zhipu/, "zhipu"],
+  [/minimax|abab\d/, "minimax"],
+  [/grok/, "grok"],
+  [/gemini|gemma/, "gemini"],
+  [/qwen|qwq|qvq|tongyi/, "qwen"],
+  [/doubao|skylark/, "doubao"],
+  [/hunyuan/, "hunyuan"],
+  [/wenxin|ernie/, "wenxin"],
+  [/(?:^|[^a-z0-9])spark(?:$|[^a-z0-9])/, "spark"],
+  [/baichuan/, "baichuan"],
+  [/(?:^|[^a-z0-9])yi(?:[-_/]|$)/, "yi"],
+  [/sensenova/, "sensenova"],
+  [/stepfun|(?:^|[^a-z0-9])step[-_]?\d/, "stepfun"],
+  [/longcat/, "longcat"],
+  [/internlm/, "internlm"],
+  [/siliconcloud|siliconflow/, "siliconcloud"],
+  [/ollama/, "ollama"],
+  [/mistral|mixtral|codestral|pixtral|magistral/, "mistral"],
+  [/cohere|command-r/, "cohere"],
+  [/perplexity|(?:^|[^a-z0-9])sonar(?:$|[^a-z0-9])/, "perplexity"],
+  [/copilot/, "copilot"],
+  [/(?:^|[^a-z0-9])cursor(?:$|[^a-z0-9])/, "cursor"],
+  [/windsurf|codeium/, "windsurf"],
+  [/(?:^|[^a-z0-9])trae(?:$|[^a-z0-9])/, "trae"],
+  [/opencode|open[-_ ]code/, "opencode"],
+  [/qoder/, "qoder"],
+  [/work[-_ ]?buddy/, "workbuddy"],
+  [/manus/, "manus"],
+  [/(?:^|[^a-z0-9])cline(?:$|[^a-z0-9])/, "cline"],
+  [/roocode|roo[-_ ]code/, "roocode"],
+  [/antigravity/, "antigravity"],
+  [/(?:^|[^a-z0-9])kiro(?:$|[^a-z0-9])/, "kiro"],
+  [/junie/, "junie"],
+  [/(?:^|[^a-z0-9])devin(?:$|[^a-z0-9])/, "devin"],
+  [/(?:^|[^a-z0-9])amp(?:$|[^a-z0-9])/, "amp"]
+];
+var PROVIDER_BRANDS = [
+  [/deepseek/, "deepseek"],
+  [/moonshot|kimi/, "kimi"],
+  [/zhipu|bigmodel|(?:^|[^a-z0-9])zai(?:$|[^a-z0-9])|glm/, "zhipu"],
+  [/minimax/, "minimax"],
+  [/anthropic|claude/, "claude"],
+  [/openai|azure/, "openai"],
+  [/(?:^|[^a-z0-9])xai(?:$|[^a-z0-9])|grok/, "grok"],
+  [/google|gemini|vertex/, "gemini"],
+  [/qwen|dashscope|alibaba|aliyun|bailian/, "qwen"],
+  [/doubao|volc|byteplus|bytedance|(?:^|[^a-z0-9])ark(?:$|[^a-z0-9])/, "doubao"],
+  [/tencent|hunyuan/, "hunyuan"],
+  [/baidu|wenxin|qianfan/, "wenxin"],
+  [/iflytek|xfyun|spark/, "spark"],
+  [/baichuan/, "baichuan"],
+  [/(?:^|[^a-z0-9])yi(?:$|[^a-z0-9])/, "yi"],
+  [/sensenova/, "sensenova"],
+  [/stepfun/, "stepfun"],
+  [/longcat|meituan/, "longcat"],
+  [/internlm/, "internlm"],
+  [/siliconcloud|siliconflow/, "siliconcloud"],
+  [/ollama/, "ollama"],
+  [/mistral/, "mistral"],
+  [/cohere/, "cohere"],
+  [/perplexity/, "perplexity"],
+  [/copilot/, "copilot"],
+  [/cursor/, "cursor"],
+  [/windsurf|codeium/, "windsurf"],
+  [/(?:^|[^a-z0-9])trae(?:$|[^a-z0-9])/, "trae"],
+  [/opencode/, "opencode"],
+  [/qoder/, "qoder"],
+  [/work[-_ ]?buddy/, "workbuddy"],
+  [/manus/, "manus"],
+  [/cline/, "cline"],
+  [/roocode|roo[-_ ]code/, "roocode"],
+  [/antigravity/, "antigravity"],
+  [/kiro/, "kiro"],
+  [/junie/, "junie"],
+  [/devin/, "devin"]
+];
+
+// src/reducer.ts
 var END_KINDS = /* @__PURE__ */ new Set([
   "completed",
   "error",
@@ -4338,6 +4452,12 @@ var END_KINDS = /* @__PURE__ */ new Set([
   "interrupted",
   "aborted",
   "forked"
+]);
+var APPROVAL_OUTCOMES = /* @__PURE__ */ new Set([
+  "allowed-once",
+  "rejected",
+  "cancelled",
+  "unavailable"
 ]);
 function isRecord(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -4426,6 +4546,17 @@ function stateFromReason(reason) {
   if (reason === "error" || reason === "max-tokens") return "error";
   return "idle";
 }
+function approvalSeqsAfter(events, startSeq) {
+  if (!Array.isArray(events) || !Number.isInteger(startSeq) || startSeq < 0) return [];
+  const seqs = /* @__PURE__ */ new Set();
+  for (const event of events) {
+    if (!isRecord(event)) continue;
+    if (event.type !== "approval/asked" && event.type !== "approval/decided") continue;
+    if (!Number.isInteger(event.seq) || event.seq <= startSeq) continue;
+    seqs.add(event.seq);
+  }
+  return [...seqs].sort((a, b) => a - b);
+}
 var DshSessionReducer = class {
   hostId;
   shareSummary;
@@ -4477,10 +4608,12 @@ var DshSessionReducer = class {
       rawSessionId: header.id,
       sessionId,
       title: headerTitle || "DSH \u4F1A\u8BDD",
+      agent: "dsh",
       titleSource: headerTitle ? "header" : "fallback",
       origin,
       parentSessionId: typeof parent === "string" && parent.length > 0 ? await protocolSessionId(parent) : null,
       activeTurns: /* @__PURE__ */ new Map(),
+      pendingApprovals: /* @__PURE__ */ new Set(),
       lastMeaningfulStartedAt: null,
       createdAt,
       lastActivityAt: createdAt,
@@ -4522,13 +4655,13 @@ var DshSessionReducer = class {
   viewFor(p) {
     const active = [...p.activeTurns.values()].sort((a, b) => b.turn - a.turn)[0];
     const activeCount = p.activeTurns.size;
-    const state = activeCount > 0 ? "running" : stateFromReason(p.lastMeaningfulReason);
+    const state = p.pendingApprovals.size > 0 ? "waiting_input" : activeCount > 0 ? "running" : stateFromReason(p.lastMeaningfulReason);
     const turn = active ? active.turn : p.lastTurn?.turn ?? 0;
     const startedAt = active ? active.startedAt : p.lastMeaningfulStartedAt;
     return {
       session_id: p.sessionId,
       title: p.title,
-      agent: "dsh",
+      agent: p.agent,
       origin: p.origin,
       state,
       turn,
@@ -4665,6 +4798,23 @@ var DshSessionReducer = class {
           this.push({ kind: "session.upsert", session: this.viewFor(projection) });
           return;
         }
+        case "approval/asked": {
+          if (typeof data.id !== "string" || data.id.length === 0) return this.invalidFields(projection, event);
+          projection.pendingApprovals.add(data.id);
+          this.touch(projection, event.time);
+          this.push({ kind: "session.upsert", session: this.viewFor(projection) });
+          return;
+        }
+        case "approval/decided": {
+          if (typeof data.id !== "string" || data.id.length === 0) return this.invalidFields(projection, event);
+          if (typeof data.outcome !== "string" || !APPROVAL_OUTCOMES.has(data.outcome)) {
+            return this.invalidFields(projection, event);
+          }
+          if (!projection.pendingApprovals.delete(data.id)) return;
+          this.touch(projection, event.time);
+          this.push({ kind: "session.upsert", session: this.viewFor(projection) });
+          return;
+        }
         case "turn/end": {
           if (!Number.isInteger(data.turn) || data.turn < 0) return this.invalidFields(projection, event);
           const reason = data.reason;
@@ -4684,6 +4834,7 @@ var DshSessionReducer = class {
           const startedAt = active?.startedAt ?? null;
           const key = `${projection.sessionId}:${turn}`;
           projection.activeTurns.delete(turn);
+          projection.pendingApprovals.clear();
           this.touch(projection, event.time);
           if (mapping.forked) {
             this.push({ kind: "session.upsert", session: this.viewFor(projection) });
@@ -4703,7 +4854,7 @@ var DshSessionReducer = class {
             host_id: this.hostId,
             session_id: projection.sessionId,
             session_title: projection.title,
-            agent: "dsh",
+            agent: projection.agent,
             turn,
             result: mapping.result,
             occurred_at: event.time,
@@ -4729,6 +4880,14 @@ var DshSessionReducer = class {
         }
         case "api-session/status":
           return;
+        case "request/context": {
+          const brand = brandFromModel(data.provider, data.model);
+          if (!brand || brand === projection.agent) return;
+          projection.agent = brand;
+          this.touch(projection, event.time);
+          this.push({ kind: "session.upsert", session: this.viewFor(projection) });
+          return;
+        }
         case "api-session/removed":
           this.onSessionRemoved(rawSessionId, "removed");
           return;
@@ -6831,6 +6990,16 @@ function lastUnclosedTurnStartSeq(events) {
   }
   return null;
 }
+function latestEventSeqOfType(events, type) {
+  for (let i = events.length - 1; i >= 0; i -= 1) {
+    const candidate = events[i];
+    if (!candidate || typeof candidate !== "object") continue;
+    const record = candidate;
+    if (record.type !== type) continue;
+    return typeof record.seq === "number" && Number.isFinite(record.seq) && record.seq >= 0 ? record.seq : null;
+  }
+  return null;
+}
 function apply(ctx, config = {}) {
   const dataDir = resolve3(config.dataDir ?? process.env.AGENTBELL_HOME ?? resolveDataDir());
   const writeLog = config.log ?? ((message) => process.stderr.write(`[agentbell-dsh] ${message}
@@ -6935,38 +7104,43 @@ function apply(ctx, config = {}) {
       }
       const initial = headers.map((header) => ({ kind: "created", header }));
       let hydrated = 0;
+      let brandsHydrated = 0;
+      let approvalsHydrated = 0;
       if (query && typeof query.listEvents === "function" && typeof query.readEvent === "function") {
         for (const header of headers.slice(0, 100)) {
           try {
             const events = await query.listEvents(header.id);
             if (!Array.isArray(events)) continue;
             const openStartSeq = lastUnclosedTurnStartSeq(events);
-            if (openStartSeq === null) continue;
-            const window = await query.readEvent({
-              sessionId: header.id,
-              seq: openStartSeq,
-              before: 0,
-              after: 0
-            });
-            const target = window && typeof window === "object" ? window.target : void 0;
-            if (!target || typeof target !== "object") continue;
-            const start2 = target;
-            const turn = start2.data?.turn;
-            const iso = toIso(start2.time);
-            if (start2.type !== "turn/start" || !Number.isInteger(turn) || typeof start2.seq !== "number" || !iso) {
-              continue;
-            }
-            initial.push({
-              kind: "event",
-              rawSessionId: header.id,
-              event: {
-                type: "turn/start",
-                seq: start2.seq,
-                time: iso,
-                data: { turn }
+            const brandSeq = latestEventSeqOfType(events, "request/context");
+            const approvalSeqs = openStartSeq === null ? [] : approvalSeqsAfter(events, openStartSeq);
+            const wanted = [...new Set(
+              [openStartSeq, brandSeq, ...approvalSeqs].filter((seq) => seq !== null)
+            )].sort((a, b) => a - b);
+            for (const seq of wanted) {
+              const window = await query.readEvent({
+                sessionId: header.id,
+                seq,
+                before: 0,
+                after: 0
+              });
+              const target = window && typeof window === "object" ? window.target : void 0;
+              if (!target || typeof target !== "object") continue;
+              const event = normalizeSessionEvent(target);
+              if (!event) continue;
+              if (seq === openStartSeq) {
+                if (event.type !== "turn/start") continue;
+                initial.push({ kind: "event", rawSessionId: header.id, event });
+                hydrated += 1;
+              } else if (seq === brandSeq) {
+                if (event.type !== "request/context") continue;
+                initial.push({ kind: "event", rawSessionId: header.id, event });
+                brandsHydrated += 1;
+              } else if (event.type === "approval/asked" || event.type === "approval/decided") {
+                initial.push({ kind: "event", rawSessionId: header.id, event });
+                approvalsHydrated += 1;
               }
-            });
-            hydrated += 1;
+            }
           } catch (error) {
             log(`hydrate failed session=${header.id}: ${error instanceof Error ? error.message : String(error)}`);
           }
@@ -6974,7 +7148,7 @@ function apply(ctx, config = {}) {
       }
       backlog.unshift(...initial);
       log(
-        `connected host=${status.host.host_id} listed=${listed.length} query=${queryListed} registered=${headers.length} active_hydrated=${hydrated}`
+        `connected host=${status.host.host_id} listed=${listed.length} query=${queryListed} registered=${headers.length} active_hydrated=${hydrated} brands_hydrated=${brandsHydrated} approvals_hydrated=${approvalsHydrated}`
       );
       ready = true;
       drain();
@@ -7024,6 +7198,7 @@ export {
   apply,
   inject,
   lastUnclosedTurnStartSeq,
+  latestEventSeqOfType,
   name,
   normalizeSessionEvent,
   normalizeSessionHeader

@@ -5,6 +5,7 @@ import { loadConfig, resolveDataDir, socketPath } from './config.ts';
 import { ensureDaemon, stopDaemon } from './host.ts';
 import { DshBridge, type DshBridgeOptions } from './bridge.ts';
 import { registerPairingUi } from './pairing-ui.ts';
+import { approvalSeqsAfter } from './reducer.ts';
 import type {
   DshSessionEvent,
   DshSessionHeader,
@@ -311,6 +312,7 @@ export function apply(ctx: DshPluginContext, config: DshPluginConfig = {}): void
       const initial: BacklogItem[] = headers.map((header) => ({ kind: 'created', header }));
       let hydrated = 0;
       let brandsHydrated = 0;
+      let approvalsHydrated = 0;
       if (query && typeof query.listEvents === 'function' && typeof query.readEvent === 'function') {
         for (const header of headers.slice(0, 100)) {
           try {
@@ -318,8 +320,9 @@ export function apply(ctx: DshPluginContext, config: DshPluginConfig = {}): void
             if (!Array.isArray(events)) continue;
             const openStartSeq = lastUnclosedTurnStartSeq(events);
             const brandSeq = latestEventSeqOfType(events, 'request/context');
+            const approvalSeqs = openStartSeq === null ? [] : approvalSeqsAfter(events, openStartSeq);
             const wanted = [...new Set(
-              [openStartSeq, brandSeq].filter((seq): seq is number => seq !== null),
+              [openStartSeq, brandSeq, ...approvalSeqs].filter((seq): seq is number => seq !== null),
             )].sort((a, b) => a - b);
             for (const seq of wanted) {
               const window = await query.readEvent({
@@ -338,10 +341,13 @@ export function apply(ctx: DshPluginContext, config: DshPluginConfig = {}): void
                 if (event.type !== 'turn/start') continue;
                 initial.push({ kind: 'event', rawSessionId: header.id, event });
                 hydrated += 1;
-              } else {
+              } else if (seq === brandSeq) {
                 if (event.type !== 'request/context') continue;
                 initial.push({ kind: 'event', rawSessionId: header.id, event });
                 brandsHydrated += 1;
+              } else if (event.type === 'approval/asked' || event.type === 'approval/decided') {
+                initial.push({ kind: 'event', rawSessionId: header.id, event });
+                approvalsHydrated += 1;
               }
             }
           } catch (error) {
@@ -352,7 +358,8 @@ export function apply(ctx: DshPluginContext, config: DshPluginConfig = {}): void
       backlog.unshift(...initial);
       log(
         `connected host=${status.host.host_id} listed=${listed.length} query=${queryListed}`
-        + ` registered=${headers.length} active_hydrated=${hydrated} brands_hydrated=${brandsHydrated}`,
+        + ` registered=${headers.length} active_hydrated=${hydrated} brands_hydrated=${brandsHydrated}`
+        + ` approvals_hydrated=${approvalsHydrated}`,
       );
       ready = true;
       drain();

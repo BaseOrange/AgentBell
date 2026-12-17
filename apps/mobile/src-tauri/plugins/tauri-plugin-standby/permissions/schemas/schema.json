@@ -295,6 +295,18 @@
       "type": "string",
       "oneOf": [
         {
+          "description": "Enables the set_keep_awake command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-keep-awake",
+          "markdownDescription": "Enables the set_keep_awake command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_keep_awake command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-keep-awake",
+          "markdownDescription": "Denies the set_keep_awake command without any pre-configured scope."
+        },
+        {
           "description": "Enables the start command without any pre-configured scope.",
           "type": "string",
           "const": "allow-start",
@@ -331,10 +343,10 @@
           "markdownDescription": "Denies the stop command without any pre-configured scope."
         },
         {
-          "description": "Allows the AgentBell app to start, stop and query the Android background\nstandby foreground service. The service only keeps the already-authorized\nlocal agent session connection alive.\n\n#### This default permission set includes:\n\n- `allow-start`\n- `allow-stop`\n- `allow-status`",
+          "description": "Allows the AgentBell app to start, stop and query the Android background\nstandby foreground service, and to keep its foreground window awake. The\nservice only keeps the already-authorized local agent session connection alive.\n\n#### This default permission set includes:\n\n- `allow-start`\n- `allow-stop`\n- `allow-status`\n- `allow-set-keep-awake`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Allows the AgentBell app to start, stop and query the Android background\nstandby foreground service. The service only keeps the already-authorized\nlocal agent session connection alive.\n\n#### This default permission set includes:\n\n- `allow-start`\n- `allow-stop`\n- `allow-status`"
+          "markdownDescription": "Allows the AgentBell app to start, stop and query the Android background\nstandby foreground service, and to keep its foreground window awake. The\nservice only keeps the already-authorized local agent session connection alive.\n\n#### This default permission set includes:\n\n- `allow-start`\n- `allow-stop`\n- `allow-status`\n- `allow-set-keep-awake`"
         }
       ]
     }

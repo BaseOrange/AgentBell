@@ -1,7 +1,7 @@
 # 04 · DSH 适配器设计
 
 > 版本：v0.5（品牌识别增补） · 2026-12-17  
-> 适用：DSH（DeepSeek Harness）`0.3.0-rc.2` 上核对过的只读接口；DSH 处于 RC 阶段，升级时先跑事件夹具与契约测试  
+> 适用：DSH（DeepSeek Harness）`0.3.0-rc.3` 上核对过的只读接口；DSH 处于 RC 阶段，升级时先跑事件夹具与契约测试
 > 关联：[需求](01-requirements.md) · [架构](02-architecture.md) · [协议](05-protocol-api.md)
 
 ## 1. 范围与原则
@@ -30,6 +30,8 @@
 | `request/context` | 会话请求上下文事件，`data` 含实际 `provider` / `model`（真实会话样例：`provider: opencodego`, `model: deepseek-v4.1-flash`）。 | 只读 `provider` / `model` 推断品牌写入 `agent`；不转发完整上下文，不改轮次状态。 |
 | `tool/call` | 含 `turn, step, callId, name, arguments`。 | 仅投影工具名与活动状态；**不读取或转发 `arguments`**。 |
 | `tool/result` | 含 `turn, step, message, error?`。 | 仅更新活动状态；**不读取输出或错误详情**。 |
+| `approval/asked` | `data: { id, toolName, callId?, reason? }`；DSH 在弹出工具审批框前写入会话日志，必须在活动轮次内。 | 把审批请求记入会话投影；手机端显示「需要人工介入」，不转发工具参数、命令或审批原因。 |
+| `approval/decided` | `data: { id, outcome }`，`outcome` 为 `allowed-once` / `rejected` / `cancelled` / `unavailable`；与 `approval/asked` 成对记录。 | 移除对应审批；全部处理完后回到原轮次状态。卡住或仅完成部分审批时保持「需要人工介入」。 |
 | `user/message` | 事件类型存在。 | 标题回退候选；不转发正文。 |
 | `TurnEndReason` | `kind`: `completed` / `aborted` / `blocked` / `error` / `max-tokens` / `interrupted` / `forked`；`error` 带内部失败详情。 | 结果映射；详情不离开电脑。 |
 | `SessionHeader` | 含 `id`、`cwd?`、`parentSession?`、`origin?`、`delegationDepth?`、`agentPreset?`。 | 区分顶层会话与派生会话。 |
@@ -90,7 +92,7 @@ agentbell-linkd（services/linkd，Node 进程）
   | `aborted` | `aborted` | 进入已完成分组的「已中止」（非已完成状态） | 仅电脑策略与手机开关**同时**允许时提醒「需要人工介入」 |
   | `interrupted` | `cancelled` | 需要人工介入（最近轮未完成） | 不通知 |
   | `forked` | 不生成结束记录 | 更新会话状态，不提醒 | 不通知 |
-- **三态投影**：会话 `state` 由 DSH 状态与最近结束原因得出；`waiting_input` 与 `error` 是「需要人工介入」的两个来源。explain 行见 [03](03-ui-ux-design.md)。
+- **三态投影**：会话 `state` 由 DSH 状态、未决审批与最近结束原因得出；`waiting_input`、`error` 与未决审批是「需要人工介入」的来源。reducer 维护每个会话的 `pendingApprovals`：`approval/asked` 加入、`approval/decided` 移除、`turn/end` 清空；任意未决审批存在时手机投影为 `waiting_input`，优先级高于 `running`。这里读取的是 DSH 会话审计事件 `approval/asked` / `approval/decided`，不消费 UI 或 gateway 的临时 `approval/request` 通知，因此远程审批也能反映到手机。explain 行见 [03](03-ui-ux-design.md)。
 - **品牌投影**：`session.upsert` 的 `agent` 字段在会话首次出现时为 `dsh`（手机显示为 DeepSeek 品牌）。收到 `request/context` 后按以下优先级识别（`connectors/dsh/src/brands.ts` 的 `brandFromModel(provider, model)`）：
   1. 先在 `model` 的字符串（或对象中的 `id` / `model` / `provider` / `name`，截断至 200 字符）中匹配模型品牌规则；未命中再看 `provider`。真实模型优先于网关提供方，避免把经 `opencodego` / `kuaipao` 转发的 Claude / GPT 误认成网关品牌。
   2. 常见模型分支：`deepseek`、`kimi/moonshot`、`glm/chatglm/zhipu`、`minimax/abab`、`grok`、`gemini/gemma`、`qwen/qwq/qvq/tongyi`、`claude`（先匹配 `claude-code` / `claude code`）、`codex`、`gpt/chatgpt/openai`、`doubao/skylark`、`hunyuan`、`wenxin/ernie`、`spark`、`baichuan`、`yi`、`sensenova`、`stepfun`、`longcat`、`internlm`、`siliconcloud/siliconflow`、`ollama`、`mistral/mixtral`、`cohere/command-r`、`perplexity/sonar`，以及 Coding Agent 品牌 `opencode`、`qoder`、`workbuddy`、`claude-code`、`codex`、`cursor`、`copilot`、`windsurf`、`trae`、`cline`、`roocode`、`antigravity`、`kiro`、`junie`、`devin`、`amp`、`manus`。
@@ -103,9 +105,9 @@ agentbell-linkd（services/linkd，Node 进程）
 ## 4. 启动枚举与 hydration
 
 1. 先尝试 `ctx.sessions.list()`；为空时回退 `ctx.get('sessionQuery')?.listSessions()`，最多取前 100 条。
-2. 对每个候选通过 `listEvents` 定位两类事件的最新 `seq`：最近未闭合的 `turn/start`（`lastUnclosedTurnStartSeq`）与最新 `request/context`（`latestEventSeqOfType`），再用 `readEvent` 读取；两者按 `seq` 升序注入。
-3. 恢复出的活动轮次只用于显示「进行中」，**不伪造 `turn/end`**；恢复出的 `request/context` 只走 reducer 的品牌分支，所以插件重连后列表仍能显示最后已知 Logo，也不产生本地通知。
-4. `sessionQuery` 不可用或读取失败时记录降级日志（`hydrated` / `brands_hydrated` 仅在调试桥接日志输出），不抛到 DSH 事件总线；缺品牌时由 `dsh` → DeepSeek 兼容回落。
+2. 对每个候选通过 `listEvents` 定位三类事件并用 `readEvent` 读取：最近未闭合的 `turn/start`（`lastUnclosedTurnStartSeq`）、最新 `request/context`（`latestEventSeqOfType`），以及该未闭合轮次内已经出现的 `approval/asked` / `approval/decided`（`approvalSeqsAfter`）；按 `seq` 去重升序注入。
+3. 恢复出的活动轮次只用于显示「进行中」或「需要人工介入」，**不伪造 `turn/end`**；恢复出的 `request/context` 只走 reducer 的品牌分支，审批审计只重建未决集合；三者都不会产生本地通知。
+4. `sessionQuery` 不可用或读取失败时记录降级日志（`active_hydrated` / `brands_hydrated` / `approvals_hydrated` 仅在调试桥接日志输出），不抛到 DSH 事件总线；缺品牌时由 `dsh` → DeepSeek 兼容回落。
 
 ## 5. 在 DSH 内可视化配对
 
@@ -127,7 +129,7 @@ agentbell-linkd（services/linkd，Node 进程）
 
 ## 6. 验证与限制
 
-- 已通过：DSH 事件夹具 17 组归约测试（新增 `request/context` 品牌优先级、去重与记录 `agent`）、真实 linkd 的 LAN 端到端（配对 → `turn/end` → 三态更新 → 通知）、Android 真机连接（在事件桥接生效前曾出现 0 会话，后已修复）。真实会话样例中的 `opencodego / deepseek-v4.1-flash` 应显示 DeepSeek 品牌；模型或网关变更会在下一条 `request/context` 到达时更新 Logo，无需重连。
+- 已通过：DSH 事件夹具 19 组归约测试（含 `request/context` 品牌优先级，以及 `approval/asked` → `waiting_input`、部分/全部 `approval/decided`、非法决定、`turn/end` 清空与审批 hydration 选序）、真实 linkd 的 LAN 端到端（配对 → `turn/end` → 三态更新 → 通知）、Android 真机连接（在事件桥接生效前曾出现 0 会话，后已修复）。真实会话样例中的 `opencodego / deepseek-v4.1-flash` 应显示 DeepSeek 品牌；模型或网关变更会在下一条 `request/context` 到达时更新 Logo，无需重连。
 - 已知限制：
   - DSH 升级可能改变事件信封、服务名或 slot 名称；每次升级前先重跑夹具与弹窗冒烟。
   - 品牌识别是本地启发式（规则见 `brands.ts`）：私有多模型聚合网关若模型名和 provider 都不含已知品牌文本，就保留 `dsh` 或上一次已知品牌；新模型需补规则并同步手机端 key。

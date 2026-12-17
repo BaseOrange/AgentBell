@@ -98,6 +98,7 @@ interface SessionProjection {
   origin: 'user' | 'derived';
   parentSessionId: string | null;
   activeTurns: Map<number, ActiveTurn>;
+  pendingApprovals: Set<string>;
   lastTurn?: LastTurn;
   lastMeaningfulReason?: EndKind;
   lastMeaningfulStartedAt: string | null;
@@ -119,6 +120,13 @@ const END_KINDS: ReadonlySet<string> = new Set([
   'interrupted',
   'aborted',
   'forked',
+]);
+
+const APPROVAL_OUTCOMES: ReadonlySet<string> = new Set([
+  'allowed-once',
+  'rejected',
+  'cancelled',
+  'unavailable',
 ]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -231,6 +239,23 @@ function stateFromReason(reason: EndKind | undefined): SessionState {
 }
 
 /**
+ * Sequence numbers of approval audit events after a still-open turn start.
+ * DSH logs approval/asked and approval/decided inside the turn; hydration uses
+ * this to rebuild the pending set without replaying the whole session.
+ */
+export function approvalSeqsAfter(events: unknown, startSeq: number): number[] {
+  if (!Array.isArray(events) || !Number.isInteger(startSeq) || startSeq < 0) return [];
+  const seqs = new Set<number>();
+  for (const event of events) {
+    if (!isRecord(event)) continue;
+    if (event.type !== 'approval/asked' && event.type !== 'approval/decided') continue;
+    if (!Number.isInteger(event.seq) || (event.seq as number) <= startSeq) continue;
+    seqs.add(event.seq as number);
+  }
+  return [...seqs].sort((a, b) => a - b);
+}
+
+/**
  * Pure in-memory DSH session-event projector. It performs no disk, IPC or
  * network work; callers drain `ReducerOp`s after each event and commit them in
  * order to linkd (session.upsert before turn.ended on a turn/end transaction).
@@ -300,6 +325,7 @@ export class DshSessionReducer {
       origin,
       parentSessionId: typeof parent === 'string' && parent.length > 0 ? await protocolSessionId(parent) : null,
       activeTurns: new Map(),
+      pendingApprovals: new Set(),
       lastMeaningfulStartedAt: null,
       createdAt,
       lastActivityAt: createdAt,
@@ -346,7 +372,12 @@ export class DshSessionReducer {
   private viewFor(p: SessionProjection): SessionView {
     const active = [...p.activeTurns.values()].sort((a, b) => b.turn - a.turn)[0];
     const activeCount = p.activeTurns.size;
-    const state: SessionState = activeCount > 0 ? 'running' : stateFromReason(p.lastMeaningfulReason);
+    const state: SessionState =
+      p.pendingApprovals.size > 0
+        ? 'waiting_input'
+        : activeCount > 0
+          ? 'running'
+          : stateFromReason(p.lastMeaningfulReason);
     const turn = active ? active.turn : p.lastTurn?.turn ?? 0;
     const startedAt = active ? active.startedAt : p.lastMeaningfulStartedAt;
     return {
@@ -501,6 +532,23 @@ export class DshSessionReducer {
           this.push({ kind: 'session.upsert', session: this.viewFor(projection) });
           return;
         }
+        case 'approval/asked': {
+          if (typeof data.id !== 'string' || data.id.length === 0) return this.invalidFields(projection, event);
+          projection.pendingApprovals.add(data.id);
+          this.touch(projection, event.time);
+          this.push({ kind: 'session.upsert', session: this.viewFor(projection) });
+          return;
+        }
+        case 'approval/decided': {
+          if (typeof data.id !== 'string' || data.id.length === 0) return this.invalidFields(projection, event);
+          if (typeof data.outcome !== 'string' || !APPROVAL_OUTCOMES.has(data.outcome)) {
+            return this.invalidFields(projection, event);
+          }
+          if (!projection.pendingApprovals.delete(data.id)) return;
+          this.touch(projection, event.time);
+          this.push({ kind: 'session.upsert', session: this.viewFor(projection) });
+          return;
+        }
         case 'turn/end': {
           if (!Number.isInteger(data.turn) || (data.turn as number) < 0) return this.invalidFields(projection, event);
           const reason = data.reason;
@@ -523,6 +571,7 @@ export class DshSessionReducer {
           const key = `${projection.sessionId}:${turn}`;
 
           projection.activeTurns.delete(turn);
+          projection.pendingApprovals.clear();
           this.touch(projection, event.time);
 
           if (mapping.forked) {

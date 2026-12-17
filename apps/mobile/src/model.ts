@@ -22,6 +22,8 @@ export interface NotifyPrefs {
   attention: boolean;
   /** Android experimental foreground service that keeps the LAN client alive. */
   backgroundStandby: boolean;
+  /** Keep the Android screen on while AgentBell is visible in the foreground. */
+  keepScreenOn: boolean;
 }
 
 export type LayoutMode = 'compact' | 'short' | 'split';
@@ -37,6 +39,7 @@ export const DEFAULT_NOTIFY_PREFS: NotifyPrefs = {
   completed: true,
   attention: true,
   backgroundStandby: false,
+  keepScreenOn: true,
 };
 
 export const ORIENTATION_LABELS: Record<ScreenOrientation, string> = {

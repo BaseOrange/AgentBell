@@ -2,7 +2,7 @@
 [default]
 description = """
 Allows the AgentBell app to start, stop and query the Android background
-standby foreground service. The service only keeps the already-authorized
-local agent session connection alive.
+standby foreground service, and to keep its foreground window awake. The
+service only keeps the already-authorized local agent session connection alive.
 """
-permissions = ["allow-start", "allow-stop", "allow-status"]
+permissions = ["allow-start", "allow-stop", "allow-status", "allow-set-keep-awake"]

@@ -105,7 +105,7 @@ agentbell-qoder mcp                         # MCP stdio server，由 Qoder 调�
 
 ## 7. 验证记录（2026-12-17）
 
-- **单元测试**：`connectors/qoder` 8 项通过（状态机、状态串行化/重试、MCP 协议与邀请复用、QR PNG）；全仓 `pnpm test` 共 84 项通过（protocol 14 / linkd 17 / dsh 26 / mobile 19 / qoder 8），`pnpm typecheck` 通过。
+- **单元测试**：`connectors/qoder` 8 项通过（状态机、状态串行化/重试、MCP 协议与邀请复用、QR PNG）；全仓 `pnpm test` 共 86 项通过（protocol 14 / linkd 17 / dsh 28 / mobile 19 / qoder 8），`pnpm typecheck` 通过。
 - **共享链路 E2E（隔离 `AGENTBELL_HOME`）**：由 Qoder 插件 bundle 启动一个 linkd，依次送入 `UserPromptSubmit → PermissionRequest → PostToolUse → Stop` hook，同时经 IPC 写入一个 DSH 会话；最终同一快照返回 `agent: "qoder"`（idle，turn 1）与 `agent: "deepseek"`（running，turn 1），结束记录 `result: "completed"` 且 `summary: null`；`agentbell-qoder pair --json` 返回与 `status` 相同的 `host_id`，TTL 300 秒；bundle 的 MCP `agentbell_status` 调用成功。
 - **Qoder 宿主侧**：qodercli 插件校验通过（10 个 hook 事件、1 个 MCP server）；本机 qodercli 显示 `agentbell-qoder@local` enabled，安装路径 `~/.qoder/plugins/cache/local/agentbell-qoder/local`。
 - **Qoder Desktop 宿主侧（本机 0.6.9）**：qodercli 安装后桌面端插件页面只显示 3 个市场插件；定位到桌面端读取 `installed_plugins_v2.json`、CLI 只写 `installed_plugins.json` 的注册表差异。补登记后 Qoder Desktop 进程启动了 `.../bin/agentbell-qoder.mjs mcp` 子进程；仓库新增 `register:desktop` 脚本把这一步固定进安装流程。

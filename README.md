@@ -18,7 +18,7 @@ AgentBell 是一款用 Tauri 2 构建的 Agent 会话状态提醒应用：手机
 - **可视化绑定**：DSH 会话窗口右上角「手机连接」→ 二维码弹窗（5 分钟、刷新、设备在线/解绑）→ 手机扫码 / 图片识别 / 粘贴邀请 → 核对电脑名、地址、证书指纹 → 确认配对。CLI 仅作诊断与备用入口。
 - **多 Agent 共享链路**：Qoder 插件通过生命周期 hooks 上报三态，在 Qoder 对话中用 `/agentbell-pair` 或 MCP 工具 `agentbell_pair` 展示配对二维码；它与 DSH 复用同一个 `agentbell-linkd`、同一份配对设备与同一个手机首页。Qoder 的 `Stop` / `StopFailure` / `SessionEnd` 分别映射为已完成 / 失败 / 取消，不推断结束。
 - **LAN 直连安全**：TLS 1.3 + 自签证书 SHA-256 指纹固定 + WSS，子协议 `agentbell.v1`；邀请单次消费，设备令牌可吊销。
-- **OLED 护屏与省电**：纯黑基线、无常亮 API、无轮询、无滚动/列表入场动画；持续动效只发生在 38 px 品牌标记上——进行中 50 px 环绕弧约 4.8 秒转一圈，需要人工介入 1 px 描边约 3.2 秒呼吸一次。App 不可见时自动暂停，系统「减少动效」时关闭；已完成态完全静态。
+- **OLED 护屏与省电**：纯黑基线、无轮询、无滚动/列表入场动画；持续动效只发生在 38 px 品牌标记上——进行中 50 px 环绕弧约 4.8 秒转一圈，需要人工介入 1 px 描边约 3.2 秒呼吸一次。App 不可见时自动暂停，系统「减少动效」时关闭；已完成态完全静态。Android 前台支持「保持屏幕常亮」（默认开启，可在设置关闭；仅 App 可见时设置窗口标志，锁屏/切后台自动清除）。
 - **方向与布局**：手机本机偏好「跟随系统 / 竖屏 / 横屏」，只影响 AgentBell，不修改系统旋转锁定；按窗口计算 compact / short / split 档位。
 - **演示模式**：无需电脑即可从欢迎页进入，内有三态演示数据与「标记完成 / 需要人工介入」动作，用于预览列表、设置与本机通知（仅演示数据，不会控制真实 Agent）。
 
@@ -40,7 +40,7 @@ AgentBell 是一款用 Tauri 2 构建的 Agent 会话状态提醒应用：手机
 
 ```bash
 pnpm install
-pnpm test          # 协议 / linkd / DSH / Qoder / 手机端共 84 项
+pnpm test          # 协议 / linkd / DSH / Qoder / 手机端共 86 项
 pnpm typecheck
 pnpm build
 pnpm --filter @agentbell/mobile dev       # 网页预览 http://localhost:1420
@@ -118,7 +118,7 @@ Qoder 适配基于 `qodercli 1.0.8` 的 hooks / MCP / 插件清单实测（Qoder
 | 不通知 | 前台；`cancelled`；`aborted` 未同时满足电脑策略与手机开关；权限未授予；过旧/重复事件；历史快照 |
 | 点击通知 | 目前仅由系统打开 App，不深链到具体会话（后续项） |
 | Android 后台守候 | 设置 → 后台守候（实验性，默认关）。开启后通过前台服务（`specialUse`）+ 低干扰常驻通知维持进入后台前已建立的 WSS；断链后不重连、回前台补齐；关闭开关或划掉任务即停止服务 |
-| OLED / 省电 | 首页纯黑底、无图片插画/渐变/滚动条常驻；仅 38 px 品牌标记有三态小动效（进行中 4.8 秒/圈环绕弧、需要人工介入 3.2 秒/次描边呼吸、已完成静态），App 不可见时暂停、减少动效时关闭；无常亮、无轮询 |
+| OLED / 省电 | 首页纯黑底、无图片插画/渐变/滚动条常驻；仅 38 px 品牌标记有三态小动效（进行中 4.8 秒/圈环绕弧、需要人工介入 3.2 秒/次描边呼吸、已完成静态），App 不可见时暂停、减少动效时关闭；Android 保持屏幕常亮仅在 App 可见且开关开启时生效，无轮询 |
 
 ## 测试与验证
 
@@ -129,7 +129,7 @@ pnpm build
 CARGO_HOME=/tmp/agentbell-cargo-home cargo test --manifest-path apps/mobile/src-tauri/Cargo.toml
 ```
 
-2026-12-17 的 v0.5 基线（含品牌 Logo 增补与 Qoder 接入）：`pnpm test` **84 项通过**（protocol 14 / linkd 17 / DSH 26 / mobile 19 / Qoder 8），`pnpm typecheck` 与 `pnpm build` 通过；390×844、844×390 走查截图位于 [docs/assets/ui-v05-sessions.png](docs/assets/ui-v05-sessions.png)、[ui-v05-settings.png](docs/assets/ui-v05-settings.png)、[ui-v05-sessions-landscape.png](docs/assets/ui-v05-sessions-landscape.png)。
+2026-12-17 的 v0.5 基线（含品牌 Logo 增补、Qoder 接入与审批/常亮修复）：`pnpm test` **86 项通过**（protocol 14 / linkd 17 / DSH 28 / mobile 19 / Qoder 8），`pnpm typecheck` 与 `pnpm build` 通过；390×844、844×390 走查截图位于 [docs/assets/ui-v05-sessions.png](docs/assets/ui-v05-sessions.png)、[ui-v05-settings.png](docs/assets/ui-v05-settings.png)、[ui-v05-sessions-landscape.png](docs/assets/ui-v05-sessions-landscape.png)。
 
 v0.4 历史真机链路（MEIZU 21 / Android 16，DSH Desktop `0.3.0-rc.2`）：本地 bundle 加载、二维码弹窗配对、TLS 指纹固定 WSS（子协议 `agentbell.v1`）、会话同步与预览 APK 均已验证；v0.5 改动集中在界面、状态模型、设置与通知文案，发布前仍需按新包重跑真机链路并复测后台守候与耗电。完整矩阵、待办与验收见 [docs/06-test-plan-roadmap.md](docs/06-test-plan-roadmap.md)。
 

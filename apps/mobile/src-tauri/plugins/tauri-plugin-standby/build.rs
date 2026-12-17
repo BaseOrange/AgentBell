@@ -1,4 +1,4 @@
-const COMMANDS: &[&str] = &["start", "stop", "status"];
+const COMMANDS: &[&str] = &["start", "stop", "status", "set_keep_awake"];
 
 fn main() {
     tauri_plugin::Builder::new(COMMANDS)

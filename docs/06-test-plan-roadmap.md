@@ -10,18 +10,18 @@
 2. **通知克制且可预测**：只有满足手机本地资格的新结束才发系统通知；前台不弹系统通知；通知标题只有「已完成 / 需要人工介入」，正文只有会话标题；同一事件不重复提醒，旧事件不补发。
 3. **绑定够轻**：在 DSH 会话窗口「手机连接」弹窗，或 Qoder 的 `/agentbell-pair` / MCP 配对工具里出码；手机扫码/图片识别/粘贴邀请后确认；配对、刷新、解绑与错误状态均可复现；两个入口共用一次配对。
 4. **端到端可重复**：`DSH 事件 / Qoder hooks → 对应插件归约与提交 → 共享 IPC → linkd 事件日志 → TLS WSS → 手机 SyncClient → 多 Agent 三态板/通知` 每一段都有测试或可重复脚本。
-5. **省电护屏可验收**：纯黑基线、静态列表、无常亮、无轮询、无信息流动画；仅 38 px 品牌标记保留小范围三态动效，不可见时暂停、减少动效时关闭；后台行为可由用户关闭。
+5. **省电护屏可验收**：纯黑基线、静态列表、无轮询、无信息流动画；Android 保持屏幕常亮仅在前台且用户开启时生效（不申请 `WAKE_LOCK`）；仅 38 px 品牌标记保留小范围三态动效，不可见时暂停、减少动效时关闭；后台行为可由用户关闭。
 6. **不泄露内容**：抓包、日志与界面检查不出现对话全文、推理、工具参数/输出、错误堆栈；仅保留协议允许的元数据、可选摘要与标题。
 
 ## 2. 自动化基线
 
-当前 `pnpm test` 共 **84** 项（`pnpm typecheck` 与 `pnpm build` 另行运行）：
+当前 `pnpm test` 共 **86** 项（`pnpm typecheck` 与 `pnpm build` 另行运行）：
 
 | 套件 | 数量 | 覆盖重点 |
 |---|---:|---|
 | `packages/protocol` | 14 | 信封校验、邀请解析（含 IPv6/篡改）、ID、通知规则与两结局文案、快照分块/摘要校验、ABF/BLE/HKDF、HostClock、错误帧 |
 | `services/linkd` | 17 | SQLite 主机/事件日志/快照/策略、配对窗口、配额与剪枝、证书指纹、TLS WSS 端到端（配对、hello、快照、增量、ack、token 撤销、过期/锁定） |
-| `connectors/dsh` | 26 | 17 组 DSH 事件夹具、`request/context` 模型/提供方品牌识别、归约与工具/摘要脱敏、桥接队列重试、状态查询与解析、hydration（含最新品牌事件）、配对 API 形状 |
+| `connectors/dsh` | 28 | 19 组 DSH 事件夹具（含 `approval/asked` / `approval/decided` 三态与轮次清理）、`approvalSeqsAfter` 未决审批回放选择、`request/context` 模型/提供方品牌识别、归约与工具/摘要脱敏、桥接队列重试、状态查询与解析、hydration（含最新品牌与审批事件）、配对 API 形状 |
 | `apps/mobile`（模型） | 19 | 三态归约 `sessionStatus`、分组计数与已完成展示上限、通知资格全部门控、通知只两结局、通知去重、传输恢复/后台守候约束、演示数据覆盖三态与多品牌、离线品牌表与未知兜底、布局档位与平台解析 |
 | `connectors/qoder` | 8 | 10 个生命周期 hook 三态机、真实结束映射与重复结束去重、标题清洗、状态文件/锁/失败重试、共享 host 启动参数、配对 QR 尺寸与 MCP `agentbell_pair` / `agentbell_status` stdio 协议 |
 
@@ -92,6 +92,7 @@ CARGO_HOME=/tmp/agentbell-cargo-home cargo test --manifest-path apps/mobile/src-
 | T-LINK-06 | Android 后台守候关闭（默认） | 切入后台关闭连接、停止重连；回前台恢复并补齐 |
 | T-LINK-07 | Android 后台守候开启 | 只保持进入后台前已建立的连接；不新开连接/重试；后台断链后不自动重连；关闭开关或退出即停止服务与常驻通知 |
 | T-LINK-08 | 方向/尺寸变化 | 只重排界面，不重建 WebView、不重连、不重同步、不重放通知；输入、滚动、设置子页、品牌标记静止画面保留 |
+| T-LINK-09 | Android 保持屏幕常亮 | 默认开启；仅 App 可见且开关开启时窗口含 `FLAG_KEEP_SCREEN_ON`；关闭开关、切后台、换出或退出应用后清除；不申请 `WAKE_LOCK`，用户仍可主动锁屏 |
 
 ## 4. UI 走查与视觉验收
 
@@ -108,7 +109,7 @@ CARGO_HOME=/tmp/agentbell-cargo-home cargo test --manifest-path apps/mobile/src-
 
 - 背景与大面积底使用 `#000000` / `--ab-surface-1`；不使用大面积高亮、渐变、图片插画或全屏闪烁。
 - 只有 38 px 品牌标记可有小面积动效：进行中 50 px 环绕弧 4.8 s/圈（transform）、需要人工介入 1 px 描边 3.2 s 呼吸（opacity）、已完成静态；`prefers-reduced-motion` 或系统减少动效时关闭，`document.hidden` 时暂停；无整行或大面积动画。
-- 无常亮 API、无轮询接口、无滚动跑马灯；应用内每分钟只重算运行时长文本，不发起网络请求。
+- 无自动常亮与 `WAKE_LOCK`；Android 前台保持屏幕常亮仅为用户可控的窗口标志；无轮询接口、无滚动跑马灯；应用内每分钟只重算运行时长文本，不发起网络请求。
 - 原始截图统计指标：纯黑占比、平均相对亮度、高亮像素及强调色占比按 [03 §8](03-ui-ux-design.md) 执行；v0.5 已完成 390×844、844×390 与 667×375 的第一轮人工走查，尚未做全页像素统计。
 
 ### 4.3 可访问性与输入边界
@@ -150,11 +151,12 @@ CARGO_HOME=/tmp/agentbell-cargo-home cargo test --manifest-path apps/mobile/src-
 ### 已完成
 
 - 代码：三态模型、首页重写、设置精简、通知两结局文案与协议测试更新；移除旧 `Detail.tsx` / `Focus.tsx`；同步 `useSync` 通知偏好（`completed` / `attention`）；Qoder 连接器 8 项测试与共享链路 E2E。
-- 自动化：`pnpm test` **84 项通过**（protocol 14 / linkd 17 / DSH 26 / Qoder 8 / mobile 19）；`pnpm typecheck` workspace 通过；`pnpm build` 通过（Vite 有动态/静态混合导入警告，不影响产物）。
+- 自动化：`pnpm test` **86 项通过**（protocol 14 / linkd 17 / DSH 28 / Qoder 8 / mobile 19）；`pnpm typecheck` workspace 通过；`pnpm build` 通过（Vite 有动态/静态混合导入警告，不影响产物）。
 - 浏览器走查：390×844 与 844×390 的 v0.5 三态会话板（多品牌演示、三态动效，顶部计数「进行中 2 · 需要人工介入 2 · 已完成 1」）与设置页；品牌 SVG 全部加载成功，无控制台错误；两种尺寸均无横向溢出，844×390 列表可纵向滚动，演示模式页头不显示主机名；模拟 `prefers-reduced-motion: no-preference` 时 `.brand-orbit` 4.8 s / `.brand-halo` 3.2 s 运行，`reduce` 时动画为 none；截图保存于 [assets/ui-v05-sessions.png](assets/ui-v05-sessions.png)、[assets/ui-v05-settings.png](assets/ui-v05-settings.png)、[assets/ui-v05-sessions-landscape.png](assets/ui-v05-sessions-landscape.png)。
 - Android 构建与安装：v0.5 品牌增补 debug APK 已重打并校验（2026-12-17）：`app.agentbell.mobile` `0.5.0` / versionCode `5000`，minSdk 24 / target 37，`arm64-v8a`，63.88 MB（66,980,999 字节），SHA-256 `98762c07dae7262b0ad0f2407b8b38771cacf0c547002284b71ccc096a3ea633`；`aapt` 校验包信息、合并清单权限与前台服务，原生库内嵌 Web 资源与 41 个品牌 Logo。已通过 ADB 安装到 MEIZU 21（`461QYFFQ224EJ`）并启动，设备端版本 `0.5.0` / versionCode `5000`；真机配对与后台通知复测仍待执行。
 - Qoder 接入（2026-12-17）：`@agentbell/qoder-connector` 8 项自动化通过；隔离 `AGENTBELL_HOME` E2E 中 Qoder hooks 与 DSH 事件写入同一 linkd，快照同时含 `agent: "qoder"`（idle，已完成轮）与 `agent: "deepseek"`（running），配对 host ID 一致；`qodercli plugins validate` 通过（10 hooks / 1 MCP server / 1 command / 1 skill），插件已安装到 `~/.qoder/plugins/cache/local/agentbell-qoder/local`。
 - 历史已验证链路（v0.4，v0.5 未改动传输/配对核心）：Android debug APK 在 MEIZU 21（Android 16 / API 36）上经 LAN 完成真实配对与同步；DSH Desktop `0.3.0-rc.2` 加载本地 bundle，`sessionQuery` hydration 正常；WSS 子协议 `agentbell.v1` 生效。
+- DSH 审批与屏幕常亮修复（2026-12-17）：`approval/asked` → `waiting_input`（需要人工介入）、`approval/decided` / `turn/end` 清除，连接时回放未决审批；DSH connector 28 项、mobile 19 项、全量 86 项通过，`pnpm typecheck` / `pnpm build` 通过。DSH bundle 已重建并在桌面 profile 重载，`plugin.log` 记录 `approvals_hydrated=8` 的连接日志。Android 新增 `set_keep_awake` 原生命令与设置「保持屏幕常亮」（默认开、仅前台生效）；debug APK 重打（67,032,207 字节，SHA-256 `88dd185a716df03eda6712003151d644e6cee63a7a89d90b2a7883e85548d524`）并已通过 ADB 安装到 MEIZU 21；前台窗口 `dumpsys window` 确认含 `fl=KEEP_SCREEN_ON`，设置页已显示「保持屏幕常亮」开关与说明；通过 WebView DevTools 切换开关，确认关闭后窗口标志清除、重新开启后恢复。真机审批框→手机「需要人工介入」的端到端观察仍待人工确认。
 
 ### 待完成（发布前）
 
@@ -207,3 +209,4 @@ CARGO_HOME=/tmp/agentbell-cargo-home cargo test --manifest-path apps/mobile/src-
 - **v0.5（2026-12-17）**：首页从旧焦点/详情/收件箱收敛为三态会话板；通知收敛为两结局 + 标题；测试计划改为三态、两结果通知、可视化配对和 Android 后台守候；路线图更新为当前真实状态（73 项自动化测试 + 待完成项）。
 - **v0.5 品牌增补（2026-12-17）**：加入 41 个离线品牌 SVG、DSH 模型/提供方品牌归约与 hydration、三态品牌动效与 `motion-paused`/减少动效约束；自动化测试更新为 76 项（new fixture 17、mobile 19）。
 - **v0.5 Qoder 增补（2026-12-17）**：新增 Qoder 插件/hook 归约/共享 linkd/MCP 配对工具与命令技能；自动化测试更新为 84 项（新增 Qoder 8 项）；补充共享链路 E2E、安装/重载验证与真机多 Agent 同屏待办。同日修复 Qoder 对话不显示二维码：`agentbell_pair` 改为写入本地 PNG 并返回 Markdown 图片行（Qoder 0.6.9 的聊天渲染器只读本地图片，不渲染普通 MCP image 块），测试、命令与技能同步更新。
+- **v0.5 修复增补（2026-12-17）**：DSH 审批事件接入三态与未决审批回放；Android 前台「保持屏幕常亮」开关与 `set_keep_awake` 命令；自动化测试更新为 86 项（DSH 28 / mobile 19）。

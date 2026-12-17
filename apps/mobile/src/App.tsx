@@ -21,9 +21,11 @@ import { agentLabel } from './brands.ts';
 import { applyScreenOrientation } from './orientation.ts';
 import { readNotificationPermission, requestNotificationPermission, showLocalNotification } from './sync/notify.ts';
 import {
+  setScreenAwake,
   startBackgroundStandby,
   stopBackgroundStandby,
   supportsBackgroundStandby,
+  supportsScreenAwake,
 } from './sync/standby.ts';
 import { connectionLabel, useSync } from './sync/useSync.ts';
 
@@ -59,6 +61,7 @@ function readPrefs(): NotifyPrefs {
     completed: stored.completed ?? DEFAULT_NOTIFY_PREFS.completed,
     attention: stored.attention ?? DEFAULT_NOTIFY_PREFS.attention,
     backgroundStandby: stored.backgroundStandby ?? DEFAULT_NOTIFY_PREFS.backgroundStandby,
+    keepScreenOn: stored.keepScreenOn ?? DEFAULT_NOTIFY_PREFS.keepScreenOn,
   };
 }
 
@@ -73,6 +76,7 @@ export default function App() {
   const densePairing = layout !== 'compact' && viewport.width >= 560 && viewport.height < 560;
   const [prefs, setPrefs] = useState<NotifyPrefs>(readPrefs);
   const standbyAvailable = supportsBackgroundStandby();
+  const screenAwakeAvailable = supportsScreenAwake();
   const [orientation, setOrientation] = useState<ScreenOrientation>(() => {
     const stored = readStorage<unknown>(KEYS.orientation, 'system');
     return isOrientation(stored) ? stored : 'system';
@@ -116,6 +120,22 @@ export default function App() {
     document.addEventListener('visibilitychange', onVisibility);
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, []);
+
+  // Keep the Android window awake only while AgentBell is actually visible in
+  // the foreground. Locking or switching away restores the system sleep policy.
+  useEffect(() => {
+    if (!screenAwakeAvailable) return;
+    void setScreenAwake(prefs.keepScreenOn && pageVisible).catch(() => {
+      showToast('无法更新屏幕常亮设置');
+    });
+  }, [prefs.keepScreenOn, pageVisible, screenAwakeAvailable]);
+
+  useEffect(
+    () => () => {
+      if (screenAwakeAvailable) void setScreenAwake(false).catch(() => undefined);
+    },
+    [screenAwakeAvailable],
+  );
 
   // A lightweight once-a-minute repaint keeps elapsed time honest without a
   // timer loop or extra network work.
@@ -307,6 +327,7 @@ export default function App() {
               connection={sync.connection}
               permission={sync.permission}
               standbySupported={standbyAvailable && !isDemo}
+              screenAwakeSupported={screenAwakeAvailable}
               onPrefsChange={setPrefs}
               onStandbyChange={(next) => {
                 void handleStandbyChange(next);

@@ -21,3 +21,13 @@ export async function isBackgroundStandbyRunning(): Promise<boolean> {
   if (!supportsBackgroundStandby()) return false;
   return invoke<boolean>('plugin:standby|status');
 }
+
+/** The keep-awake window flag is an Android-only bridge for now. */
+export function supportsScreenAwake(): boolean {
+  return supportsBackgroundStandby();
+}
+
+export async function setScreenAwake(enabled: boolean): Promise<void> {
+  if (!supportsScreenAwake()) return;
+  await invoke('plugin:standby|set_keep_awake', { enabled });
+}

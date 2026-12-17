@@ -6,6 +6,7 @@ import {
   type HostPolicy,
 } from '@agentbell/protocol';
 import {
+  approvalSeqsAfter,
   DshSessionReducer,
   protocolSessionId,
   sanitizeSummary,
@@ -519,6 +520,68 @@ test('fixture 17: model identity wins over gateway provider and flows into end r
   assert.equal(done.agent, 'claude');
   assert.equal(h.reducer.snapshot()[0]!.agent, 'claude');
   h.ops = [];
+});
+
+test('fixture 18: pending DSH approvals make the session need attention until decided or the turn ends', async () => {
+  const h = new Harness();
+  await h.register();
+  await beginTurn(h, RAW, 1, 0);
+  assert.equal(h.reducer.snapshot()[0]!.state, 'running');
+
+  const asked = await h.event(RAW, 2, 'approval/asked', 1, {
+    id: 'approval-1',
+    toolName: 'bash',
+    callId: 'call-1',
+    reason: '需要运行命令',
+  });
+  assert.equal(upserts(asked)[0]!.session.state, 'waiting_input');
+
+  // A second concurrent approval keeps the session waiting after only one outcome.
+  await h.event(RAW, 3, 'approval/asked', 2, { id: 'approval-2', toolName: 'write_file' });
+  const firstDecided = await h.event(RAW, 4, 'approval/decided', 3, {
+    id: 'approval-1',
+    outcome: 'allowed-once',
+  });
+  assert.equal(upserts(firstDecided)[0]!.session.state, 'waiting_input');
+
+  // Invalid decisions neither clear nor re-emit the pending state.
+  assert.equal((await h.event(RAW, 5, 'approval/decided', 4, {
+    id: 'approval-2',
+    outcome: 'unknown-outcome',
+  })).length, 0);
+  assert.equal(h.reducer.snapshot()[0]!.state, 'waiting_input');
+
+  const secondDecided = await h.event(RAW, 6, 'approval/decided', 5, {
+    id: 'approval-2',
+    outcome: 'rejected',
+  });
+  assert.equal(upserts(secondDecided)[0]!.session.state, 'running');
+
+  // A turn can end while an approval is still pending; the wait must not leak
+  // into the next idle/turn state.
+  await h.event(RAW, 7, 'approval/asked', 6, { id: 'approval-3', toolName: 'bash' });
+  const end = await endTurn(h, RAW, 8, 7, 1, 'completed');
+  assert.equal(upserts(end)[0]!.session.state, 'idle');
+  assert.equal(ended(end).length, 1);
+  assert.equal(h.reducer.snapshot()[0]!.state, 'idle');
+});
+
+test('fixture 19: approval hydration selects only audits inside the still-open turn', () => {
+  const events = [
+    { type: 'approval/asked', seq: 1 },
+    { type: 'turn/start', seq: 2 },
+    { type: 'approval/asked', seq: 3 },
+    { type: 'approval/decided', seq: 3 },
+    { type: 'tool/result', seq: 5 },
+    { type: 'approval/decided', seq: 7 },
+    { type: 'approval/asked', seq: 9 },
+    { type: 'approval/asked', seq: -1 },
+    { type: 'approval/asked', seq: '10' },
+  ];
+  assert.deepEqual(approvalSeqsAfter(events, 2), [3, 7, 9]);
+  assert.deepEqual(approvalSeqsAfter(events, 9), []);
+  assert.deepEqual(approvalSeqsAfter(null, 2), []);
+  assert.deepEqual(approvalSeqsAfter(events, -1), []);
 });
 
 test('sanitizeSummary is safe in isolation', () => {

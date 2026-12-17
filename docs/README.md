@@ -38,7 +38,7 @@ AgentBell 是一款用 Tauri 2 构建的 Agent 会话状态提醒应用。手机
 | 配对主路径 | DSH 会话窗口右上角「手机连接」，或 Qoder 中输入 `/agentbell-pair` / 说「绑定手机」→ 展示二维码（5 分钟）→ 手机扫码/图片识别/粘贴邀请 → 确认电脑名、地址、指纹 → 完成配对 | [07 §3–4](07-focus-and-visual-pairing.md)、[04 §5](04-dsh-adapter.md)、[08](08-qoder-adapter.md) |
 | 多 Agent | 同一电脑上的 DSH 与 Qoder 共用一个 linkd、配对与手机会话板；Qoder 的 `Stop` / `StopFailure` / `SessionEnd` 映射为 completed / failed / cancelled，不推断结束；会话按 `agent` 字段区分品牌 | [08](08-qoder-adapter.md)、[02 §1.1](02-architecture.md) |
 | 连接 | 同 LAN：自签证书 + TLS 1.3 + SHA-256 指纹固定 + WSS，子协议 `agentbell.v1`；无账号、无云端、无中继 | [02](02-architecture.md) |
-| 省电护屏 | 纯黑 OLED 基线、无常亮、无轮询、无信息流；小面积品牌标记三态特效：进行中环绕弧（4.8 秒/圈）、需要人工介入描边呼吸（3.2 秒/次）、已完成静态；不可见自动暂停，减少动效时关闭；Android 后台守候默认关 | [03 §8](03-ui-ux-design.md)、[01 NFR](01-requirements.md) |
+| 省电护屏 | 纯黑 OLED 基线、无轮询、无信息流；小面积品牌标记三态特效：进行中环绕弧（4.8 秒/圈）、需要人工介入描边呼吸（3.2 秒/次）、已完成静态；不可见自动暂停，减少动效时关闭；Android 前台可保持屏幕常亮（默认开、仅 App 可见时生效、可关闭）；后台守候默认关 | [03 §8](03-ui-ux-design.md)、[01 NFR](01-requirements.md) |
 | 后续 Agent | Qoder 已接入；Workbuddy、opencode、Claude Code、Codex 等继续逐个验证真实结束语义并提供各自界面入口 | [06 §8](06-test-plan-roadmap.md)、[08](08-qoder-adapter.md) |
 
 ## 截图与视觉资料
@@ -57,7 +57,7 @@ AgentBell 是一款用 Tauri 2 构建的 Agent 会话状态提醒应用。手机
 | linkd | `agentbell-linkd`：本机用户级 Node 进程，负责 SQLite 事件日志、配对、TLS/WSS、快照与增量。 |
 | 桌面栈 / bundle | `packages/dsh-bundle` 与 `connectors/dsh`：DSH 插件、事件归约、桥接、配对弹窗路由与客户端模块。 |
 | Qoder 连接器 / 插件 | `connectors/qoder`：Qoder hook 归约与状态、共享 host 启动、配对 MCP 工具、`/agentbell-pair` 命令与技能；可执行 bundle 位于 `connectors/qoder/agentbell-qoder`。 |
-| 后台守候 | Android 前台服务（实验性，默认关闭）：用户开启后维持进入后台前已建立的 LAN WSS，并显示低干扰常驻通知；不是屏幕常亮。 |
+| 后台守候 | Android 前台服务（实验性，默认关闭）：用户开启后维持进入后台前已建立的 LAN WSS，并显示低干扰常驻通知；与「保持屏幕常亮」相互独立。 |
 | 方向偏好 | 本机设置 `system` / `portrait` / `landscape`，只影响 AgentBell，不改变系统旋转锁定。 |
 | 布局档位 | 按窗口尺寸计算的 compact / short / split，与方向偏好相互独立。 |
 | 品牌识别 | DSH 事件 `request/context` 的模型 / 提供方到手机品牌 key 的离线映射；DSH 兼容默认 `dsh`（显示为 DeepSeek 品牌）。 |

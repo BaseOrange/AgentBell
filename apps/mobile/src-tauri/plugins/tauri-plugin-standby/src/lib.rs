@@ -33,6 +33,13 @@ impl<R: Runtime> Standby<R> {
             .map_err(|error| error.to_string())?;
         Ok(value.get("running").and_then(|v| v.as_bool()).unwrap_or(false))
     }
+
+    fn set_keep_awake(&self, enabled: bool) -> Result<(), String> {
+        self.handle
+            .run_mobile_plugin::<serde_json::Value>("setKeepAwake", serde_json::json!({ "enabled": enabled }))
+            .map(|_| ())
+            .map_err(|error| error.to_string())
+    }
 }
 
 #[cfg(not(target_os = "android"))]
@@ -47,6 +54,10 @@ impl<R: Runtime> Standby<R> {
 
     fn is_running(&self) -> Result<bool, String> {
         Ok(false)
+    }
+
+    fn set_keep_awake(&self, _enabled: bool) -> Result<(), String> {
+        Ok(())
     }
 }
 
@@ -65,6 +76,11 @@ async fn status<R: Runtime>(app: AppHandle<R>) -> Result<bool, String> {
     app.state::<Standby<R>>().is_running()
 }
 
+#[tauri::command]
+async fn set_keep_awake<R: Runtime>(app: AppHandle<R>, enabled: bool) -> Result<(), String> {
+    app.state::<Standby<R>>().set_keep_awake(enabled)
+}
+
 pub trait StandbyExt<R: Runtime> {
     fn standby(&self) -> &Standby<R>;
 }
@@ -77,7 +93,7 @@ impl<R: Runtime, T: Manager<R>> StandbyExt<R> for T {
 
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
     Builder::new("standby")
-        .invoke_handler(tauri::generate_handler![start, stop, status])
+        .invoke_handler(tauri::generate_handler![start, stop, status, set_keep_awake])
         .setup(|app, api| {
             #[cfg(target_os = "android")]
             {
