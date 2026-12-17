@@ -93,7 +93,7 @@ pnpm --filter @agentbell/qoder-connector register:desktop
 
 安装后在 Qoder 中执行 `/plugins reload`（或新开一个 Qoder 会话）：
 
-1. 输入 `/agentbell-pair`，或在对话里说「绑定手机 / 连接 AgentBell 手机」；Qoder 会调用 `agentbell_pair` 展示二维码。
+1. 输入 `/agentbell-pair`，或在对话里说「绑定手机 / 连接 AgentBell 手机」；Qoder 会调用 `agentbell_pair`，并把返回的本地 Markdown 图片行渲染成配对二维码。
 2. 手机扫码并确认主机名、地址、证书指纹，完成绑定。这个绑定与 DSH 的「手机连接」共用同一个 linkd 和同一台手机，不需要配两次。
 3. 正常使用 Qoder：每轮开始、等待人工确认/权限、继续、结束时会自动更新手机端三态；完成后按手机本地偏好通知。
 

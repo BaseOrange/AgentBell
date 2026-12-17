@@ -7531,6 +7531,10 @@ async function runHookFromStdin(eventName) {
   }
 }
 
+// src/mcp.ts
+import { mkdirSync as mkdirSync6, writeFileSync as writeFileSync4 } from "node:fs";
+import { join as join4 } from "node:path";
+
 // src/qr.ts
 import { deflateSync } from "node:zlib";
 
@@ -9239,7 +9243,7 @@ function renderQrPng(payload, options = {}) {
 var AGENTBELL_MCP_TOOLS = [
   {
     name: "agentbell_pair",
-    description: "\u5728 Qoder \u5BF9\u8BDD\u4E2D\u663E\u793A AgentBell \u624B\u673A\u914D\u5BF9\u4E8C\u7EF4\u7801\u3002\u7528\u6237\u8BF4\u300C\u7ED1\u5B9A\u624B\u673A\u300D\u300C\u8FDE\u63A5\u624B\u673A\u300D\u300C\u626B\u7801\u300D\u300C\u914D\u5BF9\u4E8C\u7EF4\u7801\u300D\u6216\u6253\u5F00 /agentbell-pair \u65F6\u8C03\u7528\u3002\u9ED8\u8BA4\u590D\u7528\u4ECD\u6709\u6548\u7684\u9080\u8BF7\uFF1B\u7528\u6237\u660E\u786E\u8981\u6C42\u91CD\u65B0\u751F\u6210\u65F6\u4F20 refresh=true\u3002",
+    description: "\u4E3A AgentBell \u624B\u673A\u7ED1\u5B9A\u751F\u6210\u914D\u5BF9\u4E8C\u7EF4\u7801\u3002\u7528\u6237\u8BF4\u300C\u7ED1\u5B9A\u624B\u673A\u300D\u300C\u8FDE\u63A5\u624B\u673A\u300D\u300C\u626B\u7801\u300D\u300C\u914D\u5BF9\u4E8C\u7EF4\u7801\u300D\u6216\u6253\u5F00 /agentbell-pair \u65F6\u8C03\u7528\u3002Qoder \u5BF9\u8BDD\u4E0D\u76F4\u63A5\u6E32\u67D3 MCP \u5DE5\u5177\u7ED3\u679C\u5185\u7684\u56FE\u7247\uFF0C\u56E0\u6B64\u5DE5\u5177\u4F1A\u8FD4\u56DE\u4E00\u884C\u672C\u5730 PNG \u7684 Markdown \u56FE\u7247\u8BED\u6CD5\uFF1B\u4F60\u5FC5\u987B\u5728\u6700\u7EC8\u56DE\u590D\u4E2D\u539F\u6837\u5355\u72EC\u8F93\u51FA\u8FD9\u4E00\u884C\uFF08\u4E0D\u8981\u653E\u8FDB\u4EE3\u7801\u5757\u3001\u4E0D\u8981\u6539\u5199\u8DEF\u5F84\uFF09\uFF0C\u4E8C\u7EF4\u7801\u624D\u4F1A\u663E\u793A\u7ED9\u7528\u6237\u3002\u9ED8\u8BA4\u590D\u7528\u4ECD\u6709\u6548\u7684\u9080\u8BF7\uFF1B\u7528\u6237\u660E\u786E\u8981\u6C42\u91CD\u65B0\u751F\u6210\u65F6\u4F20 refresh=true\u3002",
     inputSchema: {
       type: "object",
       properties: {
@@ -9274,6 +9278,18 @@ function formatTime(value) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   return date.toLocaleString("zh-CN", { hour12: false });
+}
+function writeQoderPairingQr(dataDir, pairingId, png) {
+  const dir = join4(dataDir, "qoder");
+  mkdirSync6(dir, { recursive: true, mode: 448 });
+  const safeId = pairingId.replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 96) || "pairing";
+  const file = join4(dir, `pair-${safeId}.png`);
+  writeFileSync4(file, png, { mode: 384 });
+  return file;
+}
+function qoderMarkdownImage(file) {
+  const normalized = file.replace(/\\/g, "/").replace(/[<>]/g, "");
+  return `![AgentBell \u624B\u673A\u914D\u5BF9\u4E8C\u7EF4\u7801](<${normalized}>)`;
 }
 function createAgentBellToolHandler(deps = {}) {
   let cached = null;
@@ -9329,6 +9345,8 @@ function createAgentBellToolHandler(deps = {}) {
         cached = { dataDir, window };
       }
       const png = (deps.renderQr ?? renderQrPng)(window.qr_payload);
+      const imageFile = writeQoderPairingQr(dataDir, window.pairing_id, png);
+      const markdownImage = qoderMarkdownImage(imageFile);
       let onlineLine = "";
       try {
         const status = await (deps.getStatus ?? currentHostStatus)(dataDir);
@@ -9339,15 +9357,16 @@ function createAgentBellToolHandler(deps = {}) {
       } catch {
       }
       const text = [
-        `\u8BF7\u7528 AgentBell \u624B\u673A App \u626B\u63CF\u4E0A\u65B9\u4E8C\u7EF4\u7801\uFF0C\u7ED1\u5B9A\u7535\u8111\u300C${window.host_name}\u300D\u3002`,
+        "\u4E8C\u7EF4\u7801\u5DF2\u751F\u6210\u3002\u8BF7\u5728\u6700\u7EC8\u56DE\u590D\u4E2D\u539F\u6837\u5355\u72EC\u8F93\u51FA\u4E0B\u9762\u8FD9\u4E00\u884C Markdown\uFF08\u4E0D\u8981\u653E\u8FDB\u4EE3\u7801\u5757\uFF0C\u4E0D\u8981\u6539\u5199\u8DEF\u5F84\uFF09\uFF0CQoder \u4F1A\u628A\u5B83\u6E32\u67D3\u6210\u53EF\u626B\u63CF\u7684\u4E8C\u7EF4\u7801\u56FE\u7247\uFF1A",
+        "",
+        markdownImage,
+        "",
+        `\u8BF7\u7528 AgentBell \u624B\u673A App \u626B\u63CF\u4E8C\u7EF4\u7801\uFF0C\u7ED1\u5B9A\u7535\u8111\u300C${window.host_name}\u300D\u3002`,
         `\u4E8C\u7EF4\u7801\u6709\u6548\u671F\u81F3 ${formatTime(window.expires_at)}\uFF1B\u7A97\u53E3\u4EC5\u53EF\u4F7F\u7528\u4E00\u6B21\uFF0C\u8BF7\u52FF\u628A\u4E8C\u7EF4\u7801\u8F6C\u53D1\u7ED9\u4ED6\u4EBA\u3002`,
         `\u7ED1\u5B9A\u540E\uFF0C\u8FD9\u53F0\u7535\u8111\u4E0A\u7684 DSH \u4E0E Qoder \u4F1A\u8BDD\u4F1A\u5171\u7528\u540C\u4E00\u4E2A\u624B\u673A\u7AEF\uFF1B\u65E0\u9700\u5728 Qoder \u91CC\u518D\u914D\u7F6E\u5730\u5740\u6216\u5BC6\u94A5\u3002${onlineLine}`
       ].join("\n");
       return {
-        content: [
-          { type: "image", data: png.toString("base64"), mimeType: "image/png" },
-          { type: "text", text }
-        ]
+        content: [{ type: "text", text }]
       };
     } catch (error) {
       return toolError(`\u751F\u6210 AgentBell \u914D\u5BF9\u4E8C\u7EF4\u7801\u5931\u8D25\uFF1A${error instanceof Error ? error.message : String(error)}`);
@@ -9386,7 +9405,7 @@ async function runMcpServer(input = process.stdin, output = process.stdout, hand
           protocolVersion: requested || MCP_PROTOCOL_FALLBACK,
           capabilities: { tools: { listChanged: false } },
           serverInfo: { name: "agentbell-qoder", version: "0.1.0" },
-          instructions: "AgentBell \u5C06\u8FD9\u53F0\u7535\u8111\u4E0A\u7684 Qoder \u4E0E DSH \u4F1A\u8BDD\u72B6\u6001\u540C\u6B65\u5230\u624B\u673A\u3002\u7528\u6237\u8981\u6C42\u7ED1\u5B9A\u624B\u673A\u3001\u626B\u7801\u914D\u5BF9\u8BE5\u7535\u8111\u65F6\uFF0C\u8C03\u7528 agentbell_pair \u76F4\u63A5\u663E\u793A\u4E8C\u7EF4\u7801\u3002"
+          instructions: "AgentBell \u5C06\u8FD9\u53F0\u7535\u8111\u4E0A\u7684 Qoder \u4E0E DSH \u4F1A\u8BDD\u72B6\u6001\u540C\u6B65\u5230\u624B\u673A\u3002\u7528\u6237\u8981\u6C42\u7ED1\u5B9A\u624B\u673A\u3001\u626B\u7801\u914D\u5BF9\u8BE5\u7535\u8111\u65F6\uFF0C\u8C03\u7528 agentbell_pair\uFF1B\u5DE5\u5177\u8FD4\u56DE\u7684\u6587\u672C\u4E2D\u6709\u4E00\u884C `![AgentBell \u624B\u673A\u914D\u5BF9\u4E8C\u7EF4\u7801](<...>)`\uFF0C\u5FC5\u987B\u5728\u6700\u7EC8\u56DE\u590D\u91CC\u539F\u6837\u5355\u72EC\u8F93\u51FA\u8FD9\u4E00\u884C\uFF08\u4E0D\u8981\u653E\u8FDB\u4EE3\u7801\u5757\uFF09\uFF0C\u5426\u5219 Qoder \u4E0D\u4F1A\u663E\u793A\u4E8C\u7EF4\u7801\u3002"
         });
         return;
       }

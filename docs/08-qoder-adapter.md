@@ -53,14 +53,16 @@ Qoder 没有可订阅的持久化事件总线，插件以生命周期 hook 的 J
 | 插件清单 | `.qoder-plugin/plugin.json` | 名称 `agentbell-qoder`，版本 `0.1.0`；注册 hooks、MCP、commands、skills |
 | Hooks | `hooks/hooks.json` | 10 个生命周期事件，调用 `${QODER_PLUGIN_ROOT}/bin/agentbell-qoder.mjs hook <EventName>` |
 | MCP | `mcp.json` | 使用 `${QODER_NODE_RUNTIME}` 启动同一 bundle 的 `mcp` 子命令，注册 `agentbell` server |
-| 命令 | `commands/agentbell-pair.md` | Qoder 中输入 `/agentbell-pair [refresh]`，调用 `agentbell_pair` 并原样展示 PNG |
+| 命令 | `commands/agentbell-pair.md` | Qoder 中输入 `/agentbell-pair [refresh]`，调用 `agentbell_pair` 并在回复中原样输出返回的 Markdown 图片行 |
 | 技能 | `skills/agentbell-pair/SKILL.md` | 绑定/重新生成/状态查询的对话入口与行为约束 |
 | 可执行 bundle | `bin/agentbell-qoder.mjs` | esbuild 打包的 Node 22 ESM，含 linkd、QR 编码与 MCP stdio 实现 |
 
 MCP 工具：
 
-- `agentbell_pair`：创建或复用配对窗口，返回 `image/png` 二维码内容块及一行文本说明（主机名、有效期、一次性提醒）。默认有效期 300 秒，可用 `ttl_seconds` 设 10–3600 秒；离过期不足 15 秒时自动换新；`refresh: true` 立即作废旧窗口。二维码载荷含一次性 secret，工具结果不单独返回 secret 文本。
+- `agentbell_pair`：创建或复用配对窗口，把二维码 PNG 保存到 `<数据目录>/qoder/pair-<pairing_id>.png`，并返回一行本地 Markdown 图片语法（`![AgentBell 手机配对二维码](<绝对路径>)`）及文本说明（主机名、有效期、一次性提醒）。默认有效期 300 秒，可用 `ttl_seconds` 设 10–3600 秒；离过期不足 15 秒时自动换新；`refresh: true` 立即作废旧窗口。二维码载荷含一次性 secret，工具结果不单独返回 secret 文本。
 - `agentbell_status`：返回 linkd 主机、LAN 地址、已配对/在线设备数量与共享会话状态，不生成二维码。
+
+> **Qoder 0.6.9 渲染限制**：普通 MCP `tools/call` 结果里的 `image` 块不会直接出现在聊天正文。Qoder 的聊天 markdown 渲染器只解析助手回复中的图片语法，`readChatMarkdownImages` 只接受本地文件绝对路径（远程 URL 会被拒绝）。所以工具结果改为文本指令 + 本地 PNG，技能与命令要求助手原样输出该 Markdown 行；这是当前 Qoder 桌面端唯一不依赖额外窗口或 HTTP 服务的原生展示路径。
 
 配对窗口由 linkd 统一管理，因此 Qoder 与 DSH 的二维码入口指向同一台主机；在 Qoder 中开新窗口会替换尚未消费的旧窗口，但不会影响已配对设备。
 

@@ -1,3 +1,5 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { PairingWindow } from '@agentbell/linkd';
 import { resolveDataDir } from '../../dsh/src/config.ts';
 import { createPairingWindow, currentHostStatus, qoderCliEntry, statusSummary } from './pairing.ts';
@@ -32,7 +34,7 @@ export const AGENTBELL_MCP_TOOLS: readonly McpToolDefinition[] = [
   {
     name: 'agentbell_pair',
     description:
-      '在 Qoder 对话中显示 AgentBell 手机配对二维码。用户说「绑定手机」「连接手机」「扫码」「配对二维码」或打开 /agentbell-pair 时调用。默认复用仍有效的邀请；用户明确要求重新生成时传 refresh=true。',
+      '为 AgentBell 手机绑定生成配对二维码。用户说「绑定手机」「连接手机」「扫码」「配对二维码」或打开 /agentbell-pair 时调用。Qoder 对话不直接渲染 MCP 工具结果内的图片，因此工具会返回一行本地 PNG 的 Markdown 图片语法；你必须在最终回复中原样单独输出这一行（不要放进代码块、不要改写路径），二维码才会显示给用户。默认复用仍有效的邀请；用户明确要求重新生成时传 refresh=true。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -81,6 +83,25 @@ function formatTime(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   return date.toLocaleString('zh-CN', { hour12: false });
+}
+
+/**
+ * Qoder only renders images that appear in the assistant's markdown reply; it
+ * does not inline image blocks from ordinary MCP tool results. Persist the QR
+ * PNG locally and hand the model a local-file markdown line it can echo.
+ */
+export function writeQoderPairingQr(dataDir: string, pairingId: string, png: Buffer): string {
+  const dir = join(dataDir, 'qoder');
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const safeId = pairingId.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 96) || 'pairing';
+  const file = join(dir, `pair-${safeId}.png`);
+  writeFileSync(file, png, { mode: 0o600 });
+  return file;
+}
+
+export function qoderMarkdownImage(file: string): string {
+  const normalized = file.replace(/\\/g, '/').replace(/[<>]/g, '');
+  return `![AgentBell 手机配对二维码](<${normalized}>)`;
 }
 
 /**
@@ -153,6 +174,8 @@ export function createAgentBellToolHandler(deps: AgentBellToolDeps = {}): AgentB
       }
 
       const png = (deps.renderQr ?? renderQrPng)(window.qr_payload);
+      const imageFile = writeQoderPairingQr(dataDir, window.pairing_id, png);
+      const markdownImage = qoderMarkdownImage(imageFile);
       let onlineLine = '';
       try {
         const status = await (deps.getStatus ?? currentHostStatus)(dataDir);
@@ -163,15 +186,16 @@ export function createAgentBellToolHandler(deps: AgentBellToolDeps = {}): AgentB
         // The pairing itself is still valid even if a follow-up status read fails.
       }
       const text = [
-        `请用 AgentBell 手机 App 扫描上方二维码，绑定电脑「${window.host_name}」。`,
+        '二维码已生成。请在最终回复中原样单独输出下面这一行 Markdown（不要放进代码块，不要改写路径），Qoder 会把它渲染成可扫描的二维码图片：',
+        '',
+        markdownImage,
+        '',
+        `请用 AgentBell 手机 App 扫描二维码，绑定电脑「${window.host_name}」。`,
         `二维码有效期至 ${formatTime(window.expires_at)}；窗口仅可使用一次，请勿把二维码转发给他人。`,
         `绑定后，这台电脑上的 DSH 与 Qoder 会话会共用同一个手机端；无需在 Qoder 里再配置地址或密钥。${onlineLine}`,
       ].join('\n');
       return {
-        content: [
-          { type: 'image', data: png.toString('base64'), mimeType: 'image/png' },
-          { type: 'text', text },
-        ],
+        content: [{ type: 'text', text }],
       };
     } catch (error) {
       return toolError(`生成 AgentBell 配对二维码失败：${error instanceof Error ? error.message : String(error)}`);
@@ -231,7 +255,7 @@ export async function runMcpServer(
           capabilities: { tools: { listChanged: false } },
           serverInfo: { name: 'agentbell-qoder', version: '0.1.0' },
           instructions:
-            'AgentBell 将这台电脑上的 Qoder 与 DSH 会话状态同步到手机。用户要求绑定手机、扫码配对该电脑时，调用 agentbell_pair 直接显示二维码。',
+            'AgentBell 将这台电脑上的 Qoder 与 DSH 会话状态同步到手机。用户要求绑定手机、扫码配对该电脑时，调用 agentbell_pair；工具返回的文本中有一行 `![AgentBell 手机配对二维码](<...>)`，必须在最终回复里原样单独输出这一行（不要放进代码块），否则 Qoder 不会显示二维码。',
         });
         return;
       }

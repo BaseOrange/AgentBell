@@ -136,8 +136,8 @@ CARGO_HOME=/tmp/agentbell-cargo-home cargo test --manifest-path apps/mobile/src-
 | T-QODER-01 | 10 个 Qoder 生命周期 hook（`UserPromptSubmit`、`PermissionRequest`、`PreToolUse`、`PostToolUse`、`PostToolUseFailure`、`PermissionDenied`、`Notification`、`Stop`、`StopFailure`、`SessionEnd`） | 只有 `Stop` → completed、`StopFailure` → failed、`SessionEnd` → cancelled；权限/等待事件进入 `waiting_input`，权限/工具返回后恢复 `running`；终态重复结束不产生第二条记录；空闲不推断结束 |
 | T-QODER-02 | 标题清洗、状态持久化与 hook 幂等 | 首条 prompt 去代码/链接/HTML 后截断 80 字符；空标题回退「Qoder 会话」；会话上限 80、锁串行、先提交后落盘、失败重试一次；stdout 静默、退出码 0 |
 | T-QODER-03 | 多 Agent 共享链路（隔离 `AGENTBELL_HOME` 的 E2E） | 同一 linkd 快照同时出现 Qoder 与 DSH 会话，`agent` 分别为 `qoder` 与 DSH 品牌（实测 `deepseek`）；Qoder 结束记录 `summary=null`；`agentbell-qoder pair/status` 与 MCP `agentbell_status` 返回同一 host；单一配对设备可接收两类会话 |
-| T-QODER-04 | 配对入口与二维码 | `agentbell_pair` 通过 linkd 创建/复用 5 分钟配对窗口并返回 PNG；`refresh` 换新；`agentbell_status` 不生成二维码；DSH 与 Qoder 入口指向同一 linkd |
-| T-QODER-05 | Qoder 插件安装 | `qodercli plugins validate` 通过（10 hooks / 1 MCP server / 1 command / 1 skill）；`qodercli plugins install` 启用；Qoder Desktop `/plugins reload` 后 `/agentbell-pair` 可用 |
+| T-QODER-04 | 配对入口与二维码 | `agentbell_pair` 通过 linkd 创建/复用 5 分钟配对窗口，把 PNG 写到 `<dataDir>/qoder/pair-<id>.png` 并返回本地 Markdown 图片行；助手在最终回复里原样单独输出该行，Qoder 0.6.9 将其渲染为可扫描二维码（普通 MCP image 块不会直接显示）；`refresh` 换新；`agentbell_status` 不生成二维码；DSH 与 Qoder 入口指向同一 linkd |
+| T-QODER-05 | Qoder 插件安装 | `qodercli plugins validate` 通过（10 hooks / 1 MCP server / 1 command / 1 skill）；`qodercli plugins install` 启用且 Desktop 注册表已登记；Qoder Desktop `/plugins reload` 后 `/agentbell-pair` 返回并渲染本地 PNG 二维码 |
 
 ## 6. 发布门槛
 
@@ -206,4 +206,4 @@ CARGO_HOME=/tmp/agentbell-cargo-home cargo test --manifest-path apps/mobile/src-
 
 - **v0.5（2026-12-17）**：首页从旧焦点/详情/收件箱收敛为三态会话板；通知收敛为两结局 + 标题；测试计划改为三态、两结果通知、可视化配对和 Android 后台守候；路线图更新为当前真实状态（73 项自动化测试 + 待完成项）。
 - **v0.5 品牌增补（2026-12-17）**：加入 41 个离线品牌 SVG、DSH 模型/提供方品牌归约与 hydration、三态品牌动效与 `motion-paused`/减少动效约束；自动化测试更新为 76 项（new fixture 17、mobile 19）。
-- **v0.5 Qoder 增补（2026-12-17）**：新增 Qoder 插件/hook 归约/共享 linkd/MCP 配对工具与命令技能；自动化测试更新为 84 项（新增 Qoder 8 项）；补充共享链路 E2E、安装/重载验证与真机多 Agent 同屏待办。
+- **v0.5 Qoder 增补（2026-12-17）**：新增 Qoder 插件/hook 归约/共享 linkd/MCP 配对工具与命令技能；自动化测试更新为 84 项（新增 Qoder 8 项）；补充共享链路 E2E、安装/重载验证与真机多 Agent 同屏待办。同日修复 Qoder 对话不显示二维码：`agentbell_pair` 改为写入本地 PNG 并返回 Markdown 图片行（Qoder 0.6.9 的聊天渲染器只读本地图片，不渲染普通 MCP image 块），测试、命令与技能同步更新。

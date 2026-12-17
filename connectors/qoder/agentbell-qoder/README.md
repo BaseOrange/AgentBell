@@ -25,13 +25,15 @@ pnpm --filter @agentbell/qoder-connector register:desktop
 ## 组件
 
 - `hooks/hooks.json`：10 个生命周期事件（`UserPromptSubmit`、`PermissionRequest`、`PreToolUse`、`PostToolUse`、`PostToolUseFailure`、`PermissionDenied`、`Notification`、`Stop`、`StopFailure`、`SessionEnd`），全部调用同一 bundle 的 `hook <EventName>`。
-- `mcp.json`：注册 MCP server `agentbell`，提供 `agentbell_pair`（返回 PNG 二维码）与 `agentbell_status`。
+- `mcp.json`：注册 MCP server `agentbell`，提供 `agentbell_pair`（把二维码 PNG 写到本地 `~/.agentbell/qoder/`，并返回一行可在 Qoder 回复中渲染的 Markdown 图片语法）与 `agentbell_status`。
 - `commands/agentbell-pair.md` / `skills/agentbell-pair/SKILL.md`：在 Qoder 对话中触发配对、刷新与状态查询。
 - `bin/agentbell-qoder.mjs`：esbuild 打包的 Node 22 ESM bundle（含共享 linkd、二维码与 MCP stdio 实现）。
 
 ## 与共享 linkd 的关系
 
 Qoder 连接器按需启动同一个 `~/.agentbell` 的 linkd（如果 DSH 已经启动就直接复用），所以一台电脑的手机配对设备、事件日志与会话列表由 Qoder 和 DSH 共同使用；手机端按会话的 `agent` 字段显示 Qoder、DSH 或其他 Agent 的品牌标记。配对二维码只来自电脑端共享主机，Qoder 插件不保存凭据。
+
+> **为什么二维码是本地文件 + Markdown 图片行？** Qoder Desktop `0.6.9` 不会把普通 MCP 工具结果里的 `image` 块直接渲染到聊天正文；它只渲染助手回复里的 markdown 图片，并且只读取本地文件（不读远程 URL）。因此 `agentbell_pair` 写入一次性 PNG，并明确要求助手把 `![AgentBell 手机配对二维码](<...>)` 原样单独输出；Qoder 会把该本地图片渲染成可扫码的二维码。
 
 当前边界：一台手机只绑定一台电脑（单 host）；Qoder 与 DSH 的配对入口共享同一个 linkd 的配对窗口与设备列表。Qoder 会话 ID 采用独立 `ses_` 哈希前缀，不与 DSH 冲突。Qoder 不支持通过 hook 读取持久化事件总线，因此只以 `Stop` / `StopFailure` / `SessionEnd` 作为结束信号。
 

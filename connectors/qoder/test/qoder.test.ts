@@ -221,11 +221,12 @@ test('hook runner retries ingest once without advancing local state on the faile
   assert.equal(loadQoderState(dataDir).sessions['raw-retry']?.state, 'running');
 });
 
-test('MCP tool handler reuses a valid pairing QR, refreshes on demand and hides the secret', async () => {
+test('MCP tool handler writes a Qoder-renderable QR file, reuses it and hides the secret', async () => {
   let now = 1_000_000;
   let creates = 0;
+  const dataDir = tempDir();
   const handler = createAgentBellToolHandler({
-    dataDir: '/tmp/ab-mcp-test',
+    dataDir,
     now: () => now,
     createPairing: async () => {
       creates += 1;
@@ -238,24 +239,31 @@ test('MCP tool handler reuses a valid pairing QR, refreshes on demand and hides 
 
   const first = await handler('agentbell_pair', {});
   assert.equal(first.isError, undefined);
-  assert.equal(first.content[0]?.type, 'image');
-  const firstImage = first.content[0];
-  assert.ok(firstImage && firstImage.type === 'image');
-  assert.equal(Buffer.from(firstImage.data, 'base64').toString(), 'fake-png');
-  assert.equal(firstImage.mimeType, 'image/png');
-  const text = first.content.find((part) => part.type === 'text');
-  assert.ok(text && text.type === 'text');
-  assert.match(text.text, /Test Mac/);
-  assert.match(text.text, /DSH 与 Qoder/);
-  assert.equal(text.text.includes('do-not-leak'), false);
+  assert.equal(first.content.length, 1);
+  const firstText = first.content[0];
+  assert.ok(firstText && firstText.type === 'text');
+  const imageMatch = firstText.text.match(/!\[AgentBell 手机配对二维码\]\(<([^>]+)>\)/);
+  assert.ok(imageMatch, 'returns a markdown image line using angle brackets');
+  const imageFile = imageMatch[1]!;
+  assert.equal(imageFile, join(dataDir, 'qoder', 'pair-pair_1.png'));
+  assert.equal(readFileSync(imageFile, 'utf8'), 'fake-png');
+  assert.match(firstText.text, /原样单独输出/);
+  assert.match(firstText.text, /不要放进代码块/);
+  assert.match(firstText.text, /Test Mac/);
+  assert.match(firstText.text, /DSH 与 Qoder/);
+  assert.equal(firstText.text.includes('do-not-leak'), false);
 
   now += 100_000;
   await handler('agentbell_pair', {});
   assert.equal(creates, 1, 'valid invitation is reused');
 
   now += 200_000;
-  await handler('agentbell_pair', {});
+  const refreshed = await handler('agentbell_pair', {});
   assert.equal(creates, 2, 'invitation close to expiry is replaced');
+  assert.match(
+    refreshed.content[0]?.type === 'text' ? refreshed.content[0].text : '',
+    /pair-pair_2\.png/,
+  );
 
   await handler('agentbell_pair', { refresh: true });
   assert.equal(creates, 3);
