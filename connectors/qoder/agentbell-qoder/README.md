@@ -10,7 +10,10 @@
 pnpm --filter @agentbell/qoder-connector build:bundle
 qodercli plugins validate ./connectors/qoder/agentbell-qoder
 qodercli plugins install ./connectors/qoder/agentbell-qoder
+pnpm --filter @agentbell/qoder-connector register:desktop
 ```
+
+最后一步用于把 qodercli 安装的插件补登记到 Qoder Desktop 自己的插件注册表（`~/.qoder/plugins/installed_plugins_v2.json`）并在 `settings.json` 的 `enabledPlugins` 中启用；跳过它时，Qoder Desktop 的插件页面只显示市场插件，AgentBell 不会加载。可用 `QODER_CONFIG_DIR` 指定其他 Qoder 配置目录。
 
 安装后在 Qoder 中执行 `/plugins reload`（或重启 Qoder / 新开一个 Qoder 会话），确认插件出现在插件列表并启用，然后：
 
@@ -42,6 +45,7 @@ Qoder 连接器按需启动同一个 `~/.agentbell` 的 linkd（如果 DSH 已�
 - 状态：`<dataDir>/qoder-state.json`（最多 80 个会话）+ `qoder-state.lock`；hook 先向 linkd 提交成功才原子落盘。
 - 日志：`<dataDir>/qoder-plugin.log`，只记录事件名、会话短 ID、操作数量与错误分类；超过 512 KiB 轮转一次。
 - 备份：安装/替换时 `qodercli` 会把旧插件快照放到 `~/.qoder/plugins/backups/`；若插件被阻止，检查 `~/.qoder/plugins/blocked.json` 并先解除阻止。
+- 找不到插件：先确认 `qodercli plugins list` 里有 `agentbell-qoder@local` 且 enabled；若只在 CLI 里有、Qoder Desktop 插件页面没有，重新执行 `register:desktop` 后 `/plugins reload` 或重启 Qoder。Qoder Desktop 0.6.9 读取 `installed_plugins_v2.json`，qodercli 1.0.8 只写 `installed_plugins.json`。
 - 重新加载：替换 bundle 或安装更新后执行 `/plugins reload`；必要时新开会话。
 
 ## 隐私与边界

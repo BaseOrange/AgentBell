@@ -86,7 +86,10 @@ Qoder 插件已带可执行 bundle。构建并安装到本机 Qoder 用户目录
 pnpm --filter @agentbell/qoder-connector build:bundle
 ~/.local/bin/qodercli plugins validate connectors/qoder/agentbell-qoder
 ~/.local/bin/qodercli plugins install ./connectors/qoder/agentbell-qoder
+pnpm --filter @agentbell/qoder-connector register:desktop
 ```
+
+`register:desktop` 把 CLI 安装的插件补登记到 Qoder Desktop 读取的 `~/.qoder/plugins/installed_plugins_v2.json` 并启用；只执行 `qodercli plugins install` 时，桌面端插件页面不会出现 AgentBell（CLI 与 Desktop 使用不同的注册表）。
 
 安装后在 Qoder 中执行 `/plugins reload`（或新开一个 Qoder 会话）：
 

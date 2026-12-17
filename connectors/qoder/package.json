@@ -8,6 +8,7 @@
   },
   "scripts": {
     "build:bundle": "node scripts/build-plugin.mjs",
+    "register:desktop": "node scripts/register-desktop.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "node --experimental-strip-types --test test/*.test.ts"
   },
